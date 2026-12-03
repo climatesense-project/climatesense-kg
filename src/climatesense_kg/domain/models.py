@@ -288,6 +288,20 @@ class SourceReviewRecord:
         )
 
 
+def aggregate_keywords_and_authors(
+    records: list[SourceReviewRecord],
+) -> tuple[list[str], list[CanonicalPerson]]:
+    """Return the sorted keyword union and order-preserving author dedupe."""
+
+    keywords = sorted({keyword for record in records for keyword in record.keywords})
+    authors: list[CanonicalPerson] = []
+    for record in records:
+        for author in record.authors:
+            if author not in authors:
+                authors.append(author)
+    return keywords, authors
+
+
 @dataclass
 class CanonicalReviewDocument:
     """Identity-resolved document shared by one or more claim reviews."""
@@ -343,7 +357,9 @@ class CanonicalClaimReview:
             key=lambda record: record.source.record_key,
         )
         if not records:
-            return self
+            raise ValueError(
+                f"Review {self.uri} has no observations for source {source_name!r}"
+            )
 
         selected = max(
             records,
@@ -365,14 +381,7 @@ class CanonicalClaimReview:
             ),
         )
         claim = replace(selected.claim, analysis=self.claim.analysis)
-        keywords = sorted(
-            {keyword for record in records for keyword in record.keywords}
-        )
-        authors: list[CanonicalPerson] = []
-        for record in records:
-            for author in record.authors:
-                if author not in authors:
-                    authors.append(author)
+        keywords, authors = aggregate_keywords_and_authors(records)
 
         return replace(
             self,

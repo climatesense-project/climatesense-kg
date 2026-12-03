@@ -14,10 +14,10 @@ from psycopg_pool import ConnectionPool
 from .domain import (
     CanonicalClaimReview,
     CanonicalOrganization,
-    CanonicalPerson,
     CanonicalReviewDocument,
     OrganizationReference,
     SourceReviewRecord,
+    aggregate_keywords_and_authors,
     source_record_from_payload,
 )
 
@@ -101,14 +101,7 @@ class ReviewProjectionReader:
                 (record for record in records if record.claim.uri == row["claim_uri"]),
                 records[0],
             )
-            keywords = sorted(
-                {keyword for record in records for keyword in record.keywords}
-            )
-            authors: list[CanonicalPerson] = []
-            for record in records:
-                for author in record.authors:
-                    if author not in authors:
-                        authors.append(author)
+            keywords, authors = aggregate_keywords_and_authors(records)
             projected.append(
                 CanonicalClaimReview(
                     id=row["id"],

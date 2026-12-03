@@ -15,6 +15,7 @@ from .models import (
     ReviewDocument,
     SourceReference,
     SourceReviewRecord,
+    aggregate_keywords_and_authors,
 )
 from .serialization import source_record_from_payload, source_record_to_payload
 
@@ -33,6 +34,7 @@ __all__ = [
     "ReviewDocument",
     "SourceReference",
     "SourceReviewRecord",
+    "aggregate_keywords_and_authors",
     "source_record_from_payload",
     "source_record_to_payload",
 ]

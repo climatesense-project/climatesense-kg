@@ -2,6 +2,8 @@
 
 from uuid import UUID
 
+import pytest
+
 from climatesense_kg.domain import (
     CanonicalClaim,
     CanonicalClaimReview,
@@ -9,7 +11,9 @@ from climatesense_kg.domain import (
     CanonicalRating,
     CanonicalReviewDocument,
     OrganizationReference,
+    ReviewDocument,
     SourceReference,
+    SourceReviewRecord,
 )
 
 
@@ -100,3 +104,41 @@ def test_organization_reference_normalizes_website() -> None:
     )
 
     assert reference.website == "https://factual.ro"
+
+
+def test_for_source_rejects_a_source_the_review_does_not_observe() -> None:
+    claim = CanonicalClaim(text="A reviewed claim")
+    review = CanonicalClaimReview(
+        id=UUID("550e8400-e29b-41d4-a716-446655440000"),
+        claim=claim,
+        organization=CanonicalOrganization(
+            uri="https://example.test/organization/factual",
+            name="Factual",
+            website="https://factual.ro",
+        ),
+        document=CanonicalReviewDocument(
+            id=UUID("550e8400-e29b-41d4-a716-446655440001"),
+            urls={"https://factual.ro/current-path"},
+            preferred_url="https://factual.ro/current-path",
+        ),
+        observations=[
+            SourceReviewRecord(
+                source=SourceReference.from_observation(
+                    source_name="claimreviewdata",
+                    source_type="claimreviewdata",
+                    native_id="record",
+                    observed_url="https://factual.ro/current-path",
+                    claim_text=claim.text,
+                ),
+                claim=claim,
+                organization=OrganizationReference(
+                    name="Factual",
+                    website="https://factual.ro",
+                ),
+                document=ReviewDocument(observed_url="https://factual.ro/current-path"),
+            )
+        ],
+    )
+
+    with pytest.raises(ValueError, match="second-source"):
+        review.for_source("second-source")
