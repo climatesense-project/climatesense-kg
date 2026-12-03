@@ -114,6 +114,17 @@ class StageSummary:
     def complete(self) -> bool:
         return self.missing == 0
 
+    @property
+    def counters(self) -> dict[str, int]:
+        """Outcome counts for a progress line, keyed by their logged label."""
+
+        return {
+            "cached": self.cached,
+            "succeeded": self.succeeded,
+            "retryable": self.retryable_failures,
+            "permanent": self.permanent_failures,
+        }
+
     def merge(self, other: StageSummary) -> None:
         if self.name != other.name:
             raise ValueError("Stage summaries must have the same name")

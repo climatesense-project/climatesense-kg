@@ -304,28 +304,13 @@ class EnrichmentService:
                     for subject, result in stored:
                         self._record_result(enricher, subject, result, summary)
                     completed += len(unit)
-                    progress.update(
-                        completed,
-                        {
-                            "succeeded": summary.succeeded,
-                            "retryable": summary.retryable_failures,
-                            "permanent": summary.permanent_failures,
-                        },
-                    )
+                    progress.update(completed, summary.counters)
                     submit_next()
         finally:
             for future in futures:
                 future.cancel()
             executor.shutdown(wait=True, cancel_futures=True)
-        progress.update(
-            completed,
-            {
-                "succeeded": summary.succeeded,
-                "retryable": summary.retryable_failures,
-                "permanent": summary.permanent_failures,
-            },
-            force=True,
-        )
+        progress.update(completed, summary.counters, force=True)
 
     @staticmethod
     def _compute_work_unit(

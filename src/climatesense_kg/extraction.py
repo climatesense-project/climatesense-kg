@@ -494,25 +494,8 @@ class DocumentExtractionService:
                     summary.merge(batch_summary)
                     due.extend(pending)
                     processed += len(targets)
-                    progress.update(
-                        processed,
-                        {
-                            "cached": summary.cached,
-                            "fetched": summary.succeeded,
-                            "retryable": summary.retryable_failures,
-                            "permanent": summary.permanent_failures,
-                        },
-                    )
-        progress.update(
-            processed,
-            {
-                "cached": summary.cached,
-                "fetched": summary.succeeded,
-                "retryable": summary.retryable_failures,
-                "permanent": summary.permanent_failures,
-            },
-            force=True,
-        )
+                    progress.update(processed, summary.counters)
+        progress.update(processed, summary.counters, force=True)
         if offline:
             summary.missing += len(due)
         elif due:
@@ -552,16 +535,7 @@ class DocumentExtractionService:
                 else:
                     summary.retryable_failures += 1
                     summary.missing += 1
-            progress.update(
-                processed,
-                {
-                    "cached": summary.cached,
-                    "fetched": summary.succeeded,
-                    "retryable": summary.retryable_failures,
-                    "permanent": summary.permanent_failures,
-                },
-                force=True,
-            )
+            progress.update(processed, summary.counters, force=True)
 
     def _target_count(self) -> int:
         with self.pool.connection() as connection, connection.cursor() as cursor:
@@ -740,7 +714,7 @@ class DocumentExtractionService:
         by_host: dict[str, deque[tuple[int, DocumentTarget]]] = defaultdict(deque)
         for index, target in enumerate(targets):
             by_host[urlparse(target.url).hostname or ""].append((index, target))
-        results: list[ProcessingResult | None] = [None] * len(targets)
+        results: dict[int, ProcessingResult] = {}
         futures: dict[Future[ProcessingResult], tuple[int, str]] = {}
 
         def defer_host(host: str) -> None:
@@ -792,9 +766,7 @@ class DocumentExtractionService:
         finally:
             for future in futures:
                 future.cancel()
-        if any(result is None for result in results):
-            raise RuntimeError("Document extraction batch did not complete")
-        return [result for result in results if result is not None]
+        return [results[index] for index in range(len(targets))]
 
     def _compute(self, target: DocumentTarget) -> ProcessingResult:
         fetched = self._fetch(target.url)
