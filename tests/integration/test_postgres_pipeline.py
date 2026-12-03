@@ -772,7 +772,7 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
             "canonical_url": None,
         }
     )
-    service._compute_many = Mock(  # type: ignore[method-assign]
+    service._compute_many = Mock(
         side_effect=lambda targets, _executor: [success] * len(targets)
     )
 

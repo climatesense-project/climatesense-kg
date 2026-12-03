@@ -198,9 +198,7 @@ def test_streaming_projection_errors_are_summarized_per_graph(tmp_path: Path) ->
         website="https://factual.ro",
     )
     generator = RDFGenerator(BASE)
-    generator.project_claim_review_nt = Mock(  # type: ignore[method-assign]
-        side_effect=ValueError("invalid review")
-    )
+    generator.project_claim_review_nt = Mock(side_effect=ValueError("invalid review"))
     reviews = [_review(organization) for _index in range(100)]
     reader = Mock()
     reader.count.return_value = 100
