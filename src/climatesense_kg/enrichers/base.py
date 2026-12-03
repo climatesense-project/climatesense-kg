@@ -35,7 +35,7 @@ class EnrichmentSubject:
 
     key: str
     input_hash: str
-    targets: list[Any]
+    targets: list[CanonicalClaimReview]
 
 
 class Enricher:

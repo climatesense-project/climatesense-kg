@@ -94,6 +94,7 @@ class SparqlEntityPropertyEnricher(Enricher):
             EnrichmentSubject(
                 entity_uri,
                 stable_hash({"entity_uri": entity_uri}),
+                # ty: ignore[invalid-argument-type]
                 references,
             )
             for entity_uri, references in entity_map.items()

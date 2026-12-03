@@ -6,12 +6,12 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import logging
-from typing import Any
 
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
+from .domain import CanonicalClaimReview
 from .enrichers import Enricher
 from .enrichers.base import EnrichmentSubject
 from .processing import ProcessingResult, ResultStatus, StageSummary
@@ -156,7 +156,7 @@ class EnrichmentService:
             )
         return list(combined.values())
 
-    def apply_stored(self, items: list[Any]) -> None:
+    def apply_stored(self, items: list[CanonicalClaimReview]) -> None:
         """Apply current successful results to one export batch."""
 
         for enricher in self.enrichers:
@@ -171,7 +171,7 @@ class EnrichmentService:
     def _process_stage(
         self,
         enricher: Enricher,
-        items: list[Any],
+        items: list[CanonicalClaimReview],
         *,
         offline: bool,
         ignore_cache: bool,

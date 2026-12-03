@@ -84,8 +84,8 @@ def test_property_enricher_groups_and_applies_entity_properties(make_review) -> 
 
     assert len(subject.targets) == 2
     assert all(
-        entity.properties[property_uri][0].value == "example"
-        for entity in subject.targets
+        review.claim.analysis.entities[0].properties[property_uri][0].value == "example"
+        for review in reviews
     )
 
 
