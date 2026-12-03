@@ -10,6 +10,10 @@ from climatesense_kg.domain import (
     CanonicalClaimReview,
     CanonicalOrganization,
     CanonicalReviewDocument,
+    OrganizationReference,
+    ReviewDocument,
+    SourceReference,
+    SourceReviewRecord,
 )
 
 
@@ -20,6 +24,23 @@ def make_review() -> Callable[..., CanonicalClaimReview]:
     def _review(
         *, claim: str = "A climate claim", body: str = "A review body"
     ) -> CanonicalClaimReview:
+        observation = SourceReviewRecord(
+            source=SourceReference.from_observation(
+                source_name="source",
+                source_type="claimreviewdata",
+                observed_url="https://example.test/review",
+                claim_text=claim,
+            ),
+            claim=CanonicalClaim(claim),
+            organization=OrganizationReference(
+                name="Example",
+                website="https://example.test",
+            ),
+            document=ReviewDocument(
+                observed_url="https://example.test/review",
+                source_text=body,
+            ),
+        )
         return CanonicalClaimReview(
             id=uuid4(),
             claim=CanonicalClaim(claim),
@@ -34,8 +55,7 @@ def make_review() -> Callable[..., CanonicalClaimReview]:
                 preferred_url="https://example.test/review",
                 content=body,
             ),
-            source_record_keys={"record"},
-            source_names={"source"},
+            observations=[observation],
         )
 
     return _review

@@ -308,8 +308,6 @@ class CanonicalClaimReview:
     claim: CanonicalClaim
     organization: CanonicalOrganization
     document: CanonicalReviewDocument
-    source_record_keys: set[str]
-    source_names: set[str]
     date_published: str | None = None
     language: str | None = None
     rating: CanonicalRating | None = None
@@ -319,7 +317,7 @@ class CanonicalClaimReview:
     description: str | None = None
     abstract: str | None = None
     analysis: ReviewAnalysis = field(default_factory=ReviewAnalysis)
-    observations: dict[str, SourceReviewRecord] = field(default_factory=dict)
+    observations: list[SourceReviewRecord] = field(default_factory=list)
     retired_ids: set[UUID] = field(default_factory=set)
 
     @property
@@ -331,28 +329,24 @@ class CanonicalClaimReview:
         return self.document.content
 
     def source_graphs(self) -> list[str]:
-        if self.observations:
-            return sorted(
-                {record.source.source_name for record in self.observations.values()}
-            )
-        return sorted(self.source_names)
+        return sorted({record.source.source_name for record in self.observations})
 
     def for_source(self, source_name: str) -> CanonicalClaimReview:
         """Project source-owned metadata for this canonical identity."""
 
-        observations = sorted(
+        records = sorted(
             (
                 record
-                for record in self.observations.values()
+                for record in self.observations
                 if record.source.source_name == source_name
             ),
             key=lambda record: record.source.record_key,
         )
-        if not observations:
+        if not records:
             return self
 
         selected = max(
-            observations,
+            records,
             key=lambda record: (
                 sum(
                     value is not None
@@ -372,10 +366,10 @@ class CanonicalClaimReview:
         )
         claim = replace(selected.claim, analysis=self.claim.analysis)
         keywords = sorted(
-            {keyword for record in observations for keyword in record.keywords}
+            {keyword for record in records for keyword in record.keywords}
         )
         authors: list[CanonicalPerson] = []
-        for record in observations:
+        for record in records:
             for author in record.authors:
                 if author not in authors:
                     authors.append(author)
@@ -392,7 +386,7 @@ class CanonicalClaimReview:
             description=max(
                 (
                     record.document.description
-                    for record in observations
+                    for record in records
                     if record.document.description
                 ),
                 key=len,
@@ -401,11 +395,11 @@ class CanonicalClaimReview:
             abstract=max(
                 (
                     record.document.abstract
-                    for record in observations
+                    for record in records
                     if record.document.abstract
                 ),
                 key=len,
                 default=None,
             ),
-            observations={record.source.record_key: record for record in observations},
+            observations=records,
         )

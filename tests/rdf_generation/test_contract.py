@@ -18,6 +18,10 @@ from climatesense_kg.domain import (
     CanonicalReviewDocument,
     EntityMention,
     EntityPropertyValue,
+    OrganizationReference,
+    ReviewDocument,
+    SourceReference,
+    SourceReviewRecord,
 )
 from climatesense_kg.export import RdfExporter
 from climatesense_kg.rdf_generation.generator import RDFGenerator
@@ -37,9 +41,27 @@ def _projected_graph(generator: RDFGenerator, *reviews: CanonicalClaimReview) ->
 
 
 def _review(organization: CanonicalOrganization) -> CanonicalClaimReview:
+    claim = CanonicalClaim(text="A reviewed claim")
+    rating = CanonicalRating(label="not_credible", original_label="Fals")
+    observation = SourceReviewRecord(
+        source=SourceReference.from_observation(
+            source_name="claimreviewdata",
+            source_type="claimreviewdata",
+            native_id="record",
+            observed_url="https://factual.ro/current-path",
+            claim_text=claim.text,
+        ),
+        claim=claim,
+        organization=OrganizationReference(
+            name="Factual",
+            website="https://factual.ro",
+        ),
+        document=ReviewDocument(observed_url="https://factual.ro/current-path"),
+        rating=rating,
+    )
     return CanonicalClaimReview(
         id=UUID("550e8400-e29b-41d4-a716-446655440000"),
-        claim=CanonicalClaim(text="A reviewed claim"),
+        claim=claim,
         organization=organization,
         document=CanonicalReviewDocument(
             id=UUID("550e8400-e29b-41d4-a716-446655440001"),
@@ -50,9 +72,8 @@ def _review(organization: CanonicalOrganization) -> CanonicalClaimReview:
             preferred_url="https://factual.ro/current-path",
             content="The extracted review text",
         ),
-        source_record_keys={"record"},
-        source_names={"claimreviewdata"},
-        rating=CanonicalRating(label="not_credible", original_label="Fals"),
+        rating=rating,
+        observations=[observation],
     )
 
 

@@ -123,8 +123,6 @@ class ReviewProjectionReader:
                         normalized_text_hash=row["normalized_text_hash"],
                         word_count=row["word_count"],
                     ),
-                    source_record_keys={record.source.record_key for record in records},
-                    source_names={record.source.source_name for record in records},
                     date_published=selected.date_published,
                     language=selected.language,
                     rating=selected.rating,
@@ -133,9 +131,7 @@ class ReviewProjectionReader:
                     license_url=selected.license_url,
                     description=selected.document.description,
                     abstract=selected.document.abstract,
-                    observations={
-                        record.source.record_key: record for record in records
-                    },
+                    observations=records,
                 )
             )
         return projected

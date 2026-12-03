@@ -374,7 +374,9 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
         variant.document.observed_url,
     }
     assert review.review_text == content
-    assert review.source_record_keys == {variant.source.record_key}
+    assert {record.source.record_key for record in review.observations} == {
+        variant.source.record_key
+    }
     assert enrichment.run()[0].cached == 1
     assert enricher.compute_calls == 1
     with database.pool.connection() as connection, connection.cursor() as cursor:
@@ -451,7 +453,7 @@ def test_transitive_merges_preserve_distinct_claims_and_all_sources(
     assert {item.id for item in projected} == {oldest.id, distinct}
     shared = next(item for item in projected if item.id == oldest.id)
     assert shared.source_graphs() == ["fixture", "second-source"]
-    assert shared.source_record_keys == {
+    assert {record.source.record_key for record in shared.observations} == {
         a.source.record_key,
         b.source.record_key,
         bridge.source.record_key,

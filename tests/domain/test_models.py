@@ -81,8 +81,6 @@ def test_claim_review_uri_depends_only_on_assigned_uuid() -> None:
             urls={"https://factual.ro/first-path"},
             preferred_url="https://factual.ro/first-path",
         ),
-        source_record_keys={"source-record"},
-        source_names={"claimreviewdata"},
         rating=CanonicalRating(label="not_credible", original_label="False"),
     )
 
