@@ -188,9 +188,6 @@ class CARDSEnricher(Enricher):
                 )
                 for _item in items
             ]
-        # A None label means nothing scored above the threshold: a
-        # deterministic outcome stored as a successful empty result, so
-        # the cached value converges instead of recomputing every run.
         return [ProcessingResult.success({"value": label}) for label in labels]
 
     def compute_item(self, item: CanonicalClaimReview) -> ProcessingResult:

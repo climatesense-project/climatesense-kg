@@ -107,8 +107,6 @@ class SparqlEntityPropertyEnricher(Enricher):
             if self._validate_absolute_uri(entity_uri) is None
         ]
         if invalid:
-            # The same URIs revalidate identically on every retry, so the
-            # query can never succeed; store the rejection as permanent.
             self.logger.warning(
                 "SPARQL property query rejected %d entities, first invalid: %s",
                 len(entity_uris),
@@ -193,9 +191,6 @@ class SparqlEntityPropertyEnricher(Enricher):
                     existing.append(value)
 
     def _build_query(self, entity_uris: list[str]) -> str:
-        for entity_uri in entity_uris:
-            if self._validate_absolute_uri(entity_uri) is None:
-                raise ValueError(f"Invalid entity URI: {entity_uri}")
         entity_values = " ".join(f"<{uri}>" for uri in entity_uris)
         property_values = " ".join(f"<{prop}>" for prop in self.properties)
         return (
