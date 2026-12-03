@@ -1,11 +1,15 @@
 """Logging utilities for the ClimateSense KG Pipeline."""
 
+from __future__ import annotations
+
 import logging
 import logging.handlers
 from pathlib import Path
 import sys
+from typing import TYPE_CHECKING
 
-from ..config.schemas import LoggingConfig
+if TYPE_CHECKING:
+    from ..config.schemas import LoggingConfig
 
 
 def setup_logging(config: LoggingConfig | None = None) -> logging.Logger:
@@ -19,6 +23,10 @@ def setup_logging(config: LoggingConfig | None = None) -> logging.Logger:
         logging.Logger: Configured root logger
     """
     if config is None:
+        # Imported here so importing this module never pulls in the config
+        # package, whose import chain reaches back into utils.logging.
+        from ..config.schemas import LoggingConfig
+
         config = LoggingConfig()
 
     log_level = getattr(logging, config.level.upper(), logging.INFO)
