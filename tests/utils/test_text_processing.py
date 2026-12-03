@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 import requests
-from src.climatesense_kg import USER_AGENT
-from src.climatesense_kg.utils.text_processing import (
+from climatesense_kg import USER_AGENT
+from climatesense_kg.utils.text_processing import (
     ExtractionErrorType,
     _document_headers_for_url,
     _fetch_public_url,
@@ -274,7 +274,7 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.INVALID_INPUT
         assert result.error_message == "Empty URL provided"
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_link_local_address_before_request(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -290,7 +290,7 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.INVALID_URL
         mock_request.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_credentials_before_request(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -305,7 +305,7 @@ class TestFetchAndExtractText:
         mock_getaddrinfo.assert_not_called()
         mock_request.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_hostname_resolving_to_private_address(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -321,7 +321,7 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.INVALID_URL
         mock_request.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_redirect_to_link_local_address(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -342,7 +342,7 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.INVALID_URL
         mock_request.assert_called_once()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_url_outside_allowed_origin(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -359,7 +359,7 @@ class TestFetchAndExtractText:
         mock_getaddrinfo.assert_not_called()
         mock_request.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_rejects_redirect_outside_allowed_origin(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -383,7 +383,7 @@ class TestFetchAndExtractText:
 
         mock_request.assert_called_once()
 
-    @patch("src.climatesense_kg.utils.text_processing._request_url_at_address")
+    @patch("climatesense_kg.utils.text_processing._request_url_at_address")
     @patch("socket.getaddrinfo")
     def test_recalculates_headers_after_cross_domain_redirect(
         self, mock_getaddrinfo: Mock, mock_request: Mock
@@ -424,7 +424,7 @@ class TestFetchAndExtractText:
                 header_provider=_document_headers_for_url,
             )
 
-    @patch("src.climatesense_kg.utils.text_processing.requests.Session")
+    @patch("climatesense_kg.utils.text_processing.requests.Session")
     def test_request_is_pinned_and_redirects_are_disabled(
         self, mock_session_factory: Mock
     ) -> None:
@@ -453,7 +453,7 @@ class TestFetchAndExtractText:
         assert adapter._hostname == "reviews.example"
         mock_session.close.assert_called_once_with()
 
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_invalid_url(self, mock_sanitize: Mock) -> None:
         """Test invalid URL input."""
         mock_sanitize.return_value = None
@@ -462,9 +462,9 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.INVALID_URL
         assert result.error_message == "Invalid URL format"
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.trafilatura")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.trafilatura")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_successful_extraction(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
@@ -484,8 +484,8 @@ class TestFetchAndExtractText:
         assert result.error_type is None
         mock_response.raise_for_status.assert_called_once_with()
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_timeout_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
         """Test timeout error handling."""
         mock_sanitize.return_value = "https://example.com"
@@ -496,8 +496,8 @@ class TestFetchAndExtractText:
         assert result.success is False
         assert result.error_type == ExtractionErrorType.TIMEOUT
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_forwards_configured_timeout(
         self, mock_sanitize: Mock, mock_fetch: Mock
     ) -> None:
@@ -512,8 +512,8 @@ class TestFetchAndExtractText:
 
         assert mock_fetch.call_args.kwargs["timeout"] == 37
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_identifies_as_pipeline_without_browser_headers(
         self, mock_sanitize: Mock, mock_fetch: Mock
     ) -> None:
@@ -549,8 +549,8 @@ class TestFetchAndExtractText:
         assert lookalike_headers["User-Agent"] == USER_AGENT
         assert "Sec-CH-UA" not in lookalike_headers
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_connection_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
         """Test connection error handling."""
         mock_sanitize.return_value = "https://example.com"
@@ -561,8 +561,8 @@ class TestFetchAndExtractText:
         assert result.success is False
         assert result.error_type == ExtractionErrorType.CONNECTION
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_http_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
         """Test HTTP error handling."""
         mock_sanitize.return_value = "https://example.com"
@@ -580,8 +580,8 @@ class TestFetchAndExtractText:
         assert result.http_status == 404
         assert "404" in result.error_message
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_http_retry_after_is_parsed(
         self, mock_sanitize: Mock, mock_fetch: Mock
     ) -> None:
@@ -595,9 +595,9 @@ class TestFetchAndExtractText:
         assert result.http_status == 429
         assert result.retry_at is not None
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.trafilatura")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.trafilatura")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_http_200_access_challenge_is_not_accepted_as_content(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
@@ -620,9 +620,9 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.ACCESS_CHALLENGE
         mock_trafilatura.extract.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.trafilatura")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.trafilatura")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_no_text_extracted(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
@@ -640,9 +640,9 @@ class TestFetchAndExtractText:
         assert result.success is False
         assert result.error_type == ExtractionErrorType.EXTRACTION_FAILED
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.trafilatura")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.trafilatura")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_no_content_downloaded(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
@@ -660,8 +660,8 @@ class TestFetchAndExtractText:
         assert result.success is False
         assert result.error_type == ExtractionErrorType.DOWNLOAD_FAILED
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_rejects_non_text_response(
         self, mock_sanitize: Mock, mock_fetch: Mock
     ) -> None:
@@ -677,8 +677,8 @@ class TestFetchAndExtractText:
         assert result.error_type == ExtractionErrorType.UNSUPPORTED_CONTENT
         mock_fetch.return_value.iter_content.assert_not_called()
 
-    @patch("src.climatesense_kg.utils.text_processing._fetch_public_url")
-    @patch("src.climatesense_kg.utils.text_processing.sanitize_url")
+    @patch("climatesense_kg.utils.text_processing._fetch_public_url")
+    @patch("climatesense_kg.utils.text_processing.sanitize_url")
     def test_aborts_response_that_exceeds_size_limit(
         self, mock_sanitize: Mock, mock_fetch: Mock
     ) -> None:

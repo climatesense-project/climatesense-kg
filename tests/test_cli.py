@@ -4,7 +4,7 @@ from argparse import Namespace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from src.climatesense_kg.cli import (
+from climatesense_kg.cli import (
     create_parser,
     run_pipeline,
     run_purge_processing_results,
@@ -74,11 +74,11 @@ def test_purge_processing_results_deletes_only_recomputable_results() -> None:
     database.__exit__ = Mock(return_value=None)
     with (
         patch(
-            "src.climatesense_kg.database.Database.from_environment",
+            "climatesense_kg.database.Database.from_environment",
             return_value=database,
         ),
         patch(
-            "src.climatesense_kg.enrichment.clear_processing_results",
+            "climatesense_kg.enrichment.clear_processing_results",
             return_value=7,
         ) as clear,
     ):
@@ -96,8 +96,8 @@ def test_pipeline_interrupt_reports_preserved_results(capsys) -> None:
     pipeline.run.side_effect = KeyboardInterrupt
 
     with (
-        patch("src.climatesense_kg.config.load_config", return_value=config),
-        patch("src.climatesense_kg.pipeline.Pipeline", return_value=pipeline),
+        patch("climatesense_kg.config.load_config", return_value=config),
+        patch("climatesense_kg.pipeline.Pipeline", return_value=pipeline),
     ):
         exit_code = run_pipeline(Namespace(config="config.yaml", debug=False))
 

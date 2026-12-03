@@ -1,6 +1,6 @@
 """Tests for shared constants and helpers."""
 
-from src.climatesense_kg.utils.ratings import (
+from climatesense_kg.utils.ratings import (
     VALID_NORMALIZED_RATINGS,
     normalize_rating_label,
 )

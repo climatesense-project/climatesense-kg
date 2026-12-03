@@ -1,7 +1,7 @@
 """Tests for logging utilities."""
 
 import pytest
-from src.climatesense_kg.utils.logging import parse_file_size
+from climatesense_kg.utils.logging import parse_file_size
 
 
 @pytest.mark.parametrize(

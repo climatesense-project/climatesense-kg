@@ -6,7 +6,7 @@ import time
 from unittest.mock import patch
 
 import pytest
-from src.climatesense_kg.utils.data_cache import DataCache
+from climatesense_kg.utils.data_cache import DataCache
 
 
 def test_clear_rejects_paths_outside_cache_root(tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ def test_zero_ttl_expires_cache_entry_immediately(tmp_path: Path) -> None:
         return next(clock, real_time())
 
     with patch(
-        "src.climatesense_kg.utils.data_cache.time.time",
+        "climatesense_kg.utils.data_cache.time.time",
         side_effect=first_calls_are_clock_then_real_time,
     ):
         cache.put("source", config, b"cached data")
@@ -111,7 +111,7 @@ def test_failed_overwrite_preserves_previous_cache_entry(tmp_path: Path) -> None
 
     with (
         patch(
-            "src.climatesense_kg.utils.data_cache.json.dump",
+            "climatesense_kg.utils.data_cache.json.dump",
             side_effect=OSError("disk full"),
         ),
         pytest.raises(OSError, match="disk full"),
