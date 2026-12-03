@@ -68,11 +68,7 @@ class ClimateFeverProcessor(BaseProcessor):
     """Processor for the CLIMATE-FEVER JSONL dataset."""
 
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
-        try:
-            text_stream = raw_data.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            self.logger.error("Failed to decode CLIMATE-FEVER payload: %s", exc)
-            return
+        text_stream = raw_data.decode("utf-8")
 
         for line_number, line in enumerate(text_stream.splitlines(), start=1):
             if not line.strip():

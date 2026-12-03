@@ -21,26 +21,22 @@ class EuroClimateCheckProcessor(BaseProcessor):
 
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process EuroClimateCheck raw data into source observations."""
-        try:
-            data = json.loads(raw_data.decode("utf-8"))
+        data = json.loads(raw_data.decode("utf-8"))
+        if not isinstance(data, list):
+            raise ValueError("EuroClimateCheck payload must be a list")
 
-            for item in data:
-                is_valid, errors = self._validate_item(item)
-                if not is_valid:
-                    self.logger.warning("Skipping invalid item: %s", "; ".join(errors))
-                    continue
+        for item in data:
+            is_valid, errors = self._validate_item(item)
+            if not is_valid:
+                self.logger.warning("Skipping invalid item: %s", "; ".join(errors))
+                continue
 
-                try:
-                    canonical_review = self._normalize_item(item)
-                    yield canonical_review
-                except Exception as e:
-                    self.logger.warning(f"Failed to normalize item: {e}")
-                    continue
-
-        except json.JSONDecodeError as e:
-            self.logger.error(f"Invalid JSON data: {e}")
-        except Exception as e:
-            self.logger.error(f"Error processing EuroClimateCheck data: {e}")
+            try:
+                canonical_review = self._normalize_item(item)
+                yield canonical_review
+            except Exception as e:
+                self.logger.warning("Failed to normalize item: %s", e)
+                continue
 
     def _normalize_item(self, item: dict[str, Any]) -> SourceReviewRecord:
         """Convert a EuroClimateCheck item to a source observation."""
@@ -92,7 +88,7 @@ class EuroClimateCheckProcessor(BaseProcessor):
             dt = parser.parse(timestamp)
             return dt.strftime("%Y-%m-%d")
         except Exception:
-            self.logger.warning(f"Could not parse date: {timestamp}")
+            self.logger.warning("Could not parse date: %s", timestamp)
             return ""
 
     def _validate_item(self, item: dict[str, Any]) -> tuple[bool, list[str]]:

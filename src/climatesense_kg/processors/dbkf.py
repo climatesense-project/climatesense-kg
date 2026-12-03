@@ -16,34 +16,28 @@ class DbkfProcessor(BaseProcessor):
 
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process DBKF raw data into source observations."""
-        try:
-            data = json.loads(raw_data.decode("utf-8"))
-            if not isinstance(data, list):
-                raise ValueError("DBKF payload must be a list")
+        data = json.loads(raw_data.decode("utf-8"))
+        if not isinstance(data, list):
+            raise ValueError("DBKF payload must be a list")
 
-            item_count = 0
-            for item in data:
-                try:
-                    is_valid, errors = self._validate_item(item)
-                    if not is_valid:
-                        self.logger.warning(
-                            "Skipping invalid DBKF item: %s", "; ".join(errors)
-                        )
-                        continue
-
-                    canonical_review = self._normalize_item(item)
-                    item_count += 1
-                    yield canonical_review
-                except Exception as e:
-                    self.logger.warning(f"Failed to normalize DBKF item: {e}")
+        item_count = 0
+        for item in data:
+            try:
+                is_valid, errors = self._validate_item(item)
+                if not is_valid:
+                    self.logger.warning(
+                        "Skipping invalid DBKF item: %s", "; ".join(errors)
+                    )
                     continue
 
-            self.logger.info(f"Processed {item_count} DBKF items")
+                canonical_review = self._normalize_item(item)
+                item_count += 1
+                yield canonical_review
+            except Exception as e:
+                self.logger.warning("Failed to normalize DBKF item: %s", e)
+                continue
 
-        except json.JSONDecodeError as e:
-            self.logger.error(f"Invalid JSON data: {e}")
-        except Exception as e:
-            self.logger.error(f"Error processing DBKF data: {e}")
+        self.logger.info("Processed %d DBKF items", item_count)
 
     def _normalize_item(self, item: dict[str, Any]) -> SourceReviewRecord:
         """Convert a DBKF item to a source observation."""
@@ -110,7 +104,7 @@ class DbkfProcessor(BaseProcessor):
             dt = parser.parse(date_str)
             return dt.strftime("%Y-%m-%d")
         except Exception:
-            self.logger.warning(f"Could not parse date: {date_str}")
+            self.logger.warning("Could not parse date: %s", date_str)
             return None
 
     def _validate_item(self, item: Any) -> tuple[bool, list[str]]:

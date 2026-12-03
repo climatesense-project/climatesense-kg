@@ -29,11 +29,7 @@ class ClimafactsProcessor(BaseProcessor):
 
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         graph = Graph()
-        try:
-            graph.parse(data=raw_data.decode("utf-8"), format="turtle")
-        except Exception as exc:
-            self.logger.error(f"Failed to parse Climafacts Turtle data: {exc}")
-            return
+        graph.parse(data=raw_data.decode("utf-8"), format="turtle")
 
         processed: set[URIRef] = set()
         for review_uri in graph.subjects(RDF.type, SCHEMA_CLAIM_REVIEW_TYPE):

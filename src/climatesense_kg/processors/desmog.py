@@ -25,12 +25,7 @@ class DesmogProcessor(BaseProcessor):
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Parse RDF content and yield source observations."""
         graph = Graph()
-
-        try:
-            graph.parse(data=raw_data.decode("utf-8"), format="turtle")
-        except Exception as exc:  # pragma: no cover - logged diagnostic
-            self.logger.error(f"Failed to parse RDF Turtle data: {exc}")
-            return
+        graph.parse(data=raw_data.decode("utf-8"), format="turtle")
 
         for claim_uri in graph.subjects(RDF.type, SCHEMA.Claim):
             if not isinstance(claim_uri, URIRef):
