@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 
+import pytest
 import requests
 
 from climatesense_kg import USER_AGENT
@@ -73,6 +74,40 @@ def test_server_retry_time_takes_precedence_over_local_cooldown() -> None:
     )
 
     assert result.retry_at == retry_at
+
+
+@pytest.mark.parametrize("error_type", list(ExtractionErrorType))
+def test_classification_and_retryability_come_from_one_table(
+    error_type: ExtractionErrorType,
+) -> None:
+    """Classification, retryability, and the enum's declared category agree.
+
+    The category declared on the member is the only table a new error type
+    touches: these assertions all derive from it.
+    """
+    result = _service()._classify_failure(
+        TextExtractionResult(False, error_type=error_type),
+        {},
+    )
+
+    if error_type is ExtractionErrorType.HTTP_ERROR:
+        # Its category follows the response status; without one it retries
+        # as transient.
+        assert result.status is ResultStatus.RETRYABLE_FAILURE
+        assert result.payload["failure_category"] == FailureCategory.TRANSIENT.value
+        return
+
+    category = error_type.failure_category
+    assert result.payload["failure_category"] == category.value
+    if category is FailureCategory.PERMANENT:
+        assert result.status is ResultStatus.PERMANENT_FAILURE
+    else:
+        assert result.status is ResultStatus.RETRYABLE_FAILURE
+        assert result.retry_at is not None
+    assert error_type.is_retryable is (category is FailureCategory.TRANSIENT)
+    assert TextExtractionResult(False, error_type=error_type).retryable_immediately is (
+        category is FailureCategory.TRANSIENT
+    )
 
 
 class TestExtractionErrorType:

@@ -63,34 +63,68 @@ _AFP_DOCUMENT_HEADERS = {
 }
 
 
-class ExtractionErrorType(Enum):
-    """Error types for text extraction operations."""
-
-    INVALID_INPUT = "invalid_input"
-    INVALID_URL = "invalid_url"
+class FailureCategory(StrEnum):
+    TRANSIENT = "transient"
+    ACCESS_BLOCKED = "access_blocked"
     DNS = "dns"
-    TIMEOUT = "timeout"
-    CONNECTION = "connection"
-    HTTP_ERROR = "http"
-    ACCESS_CHALLENGE = "access_challenge"
-    REQUEST_ERROR = "request"
-    DOWNLOAD_FAILED = "download_failed"
-    RESPONSE_TOO_LARGE = "response_too_large"
-    UNSUPPORTED_CONTENT = "unsupported_content"
-    EXTRACTION_FAILED = "extraction_failed"
-    UNKNOWN = "unknown"
+    UNEXTRACTABLE_CONTENT = "unextractable_content"
+    PERMANENT = "permanent"
+
+
+class ExtractionErrorType(Enum):
+    """Error types for text extraction operations.
+
+    Each member declares, in its value, the failure category its failures
+    land in when the outcome does not depend on an HTTP status. This table
+    is the single source for classification and retry decisions: a new
+    member answers both by declaring one category. ``HTTP_ERROR`` declares
+    none because its category follows the response status.
+    """
+
+    category: FailureCategory | None
+
+    INVALID_INPUT = ("invalid_input", FailureCategory.PERMANENT)
+    INVALID_URL = ("invalid_url", FailureCategory.PERMANENT)
+    DNS = ("dns", FailureCategory.DNS)
+    TIMEOUT = ("timeout", FailureCategory.TRANSIENT)
+    CONNECTION = ("connection", FailureCategory.TRANSIENT)
+    HTTP_ERROR = ("http", None)
+    ACCESS_CHALLENGE = ("access_challenge", FailureCategory.ACCESS_BLOCKED)
+    REQUEST_ERROR = ("request", FailureCategory.TRANSIENT)
+    DOWNLOAD_FAILED = ("download_failed", FailureCategory.TRANSIENT)
+    RESPONSE_TOO_LARGE = ("response_too_large", FailureCategory.PERMANENT)
+    UNSUPPORTED_CONTENT = ("unsupported_content", FailureCategory.PERMANENT)
+    EXTRACTION_FAILED = ("extraction_failed", FailureCategory.UNEXTRACTABLE_CONTENT)
+    UNKNOWN = ("unknown", FailureCategory.TRANSIENT)
+
+    def __new__(
+        cls,
+        value: str,
+        category: FailureCategory | None,
+    ) -> ExtractionErrorType:
+        member = object.__new__(cls)
+        member._value_ = value
+        member.category = category
+        return member
+
+    @property
+    def failure_category(self) -> FailureCategory:
+        """The category for this error type when no HTTP status applies."""
+
+        if self.category is None:
+            raise ValueError(f"{self.name} failures depend on the HTTP status")
+        return self.category
 
     @property
     def is_retryable(self) -> bool:
-        """Return True if this error type should be retried."""
-        retryable_types = {
-            ExtractionErrorType.TIMEOUT,
-            ExtractionErrorType.CONNECTION,
-            ExtractionErrorType.REQUEST_ERROR,
-            ExtractionErrorType.DOWNLOAD_FAILED,
-            ExtractionErrorType.UNKNOWN,
-        }
-        return self in retryable_types
+        """Return whether repeating the request during the current run helps.
+
+        Only plain transient failures benefit from an immediate retry. The
+        scheduled categories (DNS, access challenges, unextractable content)
+        wait for their retry delay instead, and permanent failures never
+        retry.
+        """
+        return self.category is FailureCategory.TRANSIENT
 
 
 @dataclass
@@ -341,14 +375,6 @@ def fetch_and_extract_text(url: str, timeout: float = 10) -> TextExtractionResul
         return TextExtractionResult(
             success=False, error_message=str(e), error_type=ExtractionErrorType.UNKNOWN
         )
-
-
-class FailureCategory(StrEnum):
-    TRANSIENT = "transient"
-    ACCESS_BLOCKED = "access_blocked"
-    DNS = "dns"
-    UNEXTRACTABLE_CONTENT = "unextractable_content"
-    PERMANENT = "permanent"
 
 
 @dataclass(frozen=True)
@@ -805,14 +831,6 @@ class DocumentExtractionService:
         payload: dict[str, Any],
     ) -> ProcessingResult:
         error_type = result.error_type or ExtractionErrorType.UNKNOWN
-        if error_type in {
-            ExtractionErrorType.INVALID_INPUT,
-            ExtractionErrorType.INVALID_URL,
-            ExtractionErrorType.RESPONSE_TOO_LARGE,
-            ExtractionErrorType.UNSUPPORTED_CONTENT,
-        }:
-            payload["failure_category"] = FailureCategory.PERMANENT.value
-            return ProcessingResult.permanent_failure(payload)
         if error_type is ExtractionErrorType.HTTP_ERROR:
             status = result.http_status
             if status in {401, 403}:
@@ -829,16 +847,11 @@ class DocumentExtractionService:
                 FailureCategory.TRANSIENT,
                 retry_at=result.retry_at,
             )
-        categories = {
-            ExtractionErrorType.ACCESS_CHALLENGE: FailureCategory.ACCESS_BLOCKED,
-            ExtractionErrorType.DNS: FailureCategory.DNS,
-            ExtractionErrorType.EXTRACTION_FAILED: FailureCategory.UNEXTRACTABLE_CONTENT,
-        }
-        return self._retryable(
-            payload,
-            categories.get(error_type, FailureCategory.TRANSIENT),
-            retry_at=result.retry_at,
-        )
+        category = error_type.failure_category
+        if category is FailureCategory.PERMANENT:
+            payload["failure_category"] = category.value
+            return ProcessingResult.permanent_failure(payload)
+        return self._retryable(payload, category, retry_at=result.retry_at)
 
     def _retryable(
         self,
