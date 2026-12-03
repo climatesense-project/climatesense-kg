@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 from .. import USER_AGENT
 from ..config.schemas import GitHubProviderConfig
-from ..utils.logging import parse_file_size
+from ..utils.sizes import parse_file_size
 from .base import BaseProvider
 
 

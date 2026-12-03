@@ -6,10 +6,9 @@ import logging
 import logging.handlers
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from ..config.schemas import LoggingConfig
+from ..config.schemas import LoggingConfig
+from .sizes import parse_file_size
 
 
 def setup_logging(config: LoggingConfig | None = None) -> logging.Logger:
@@ -23,10 +22,6 @@ def setup_logging(config: LoggingConfig | None = None) -> logging.Logger:
         logging.Logger: Configured root logger
     """
     if config is None:
-        # Imported here so importing this module never pulls in the config
-        # package, whose import chain reaches back into utils.logging.
-        from ..config.schemas import LoggingConfig
-
         config = LoggingConfig()
 
     log_level = getattr(logging, config.level.upper(), logging.INFO)
@@ -64,39 +59,6 @@ def setup_logging(config: LoggingConfig | None = None) -> logging.Logger:
     package_logger.setLevel(log_level)
 
     return root_logger
-
-
-def parse_file_size(size_str: str) -> int:
-    """
-    Parse file size string to bytes.
-
-    Args:
-        size_str: Size string like "10MB", "1GB", etc.
-
-    Returns:
-        int: Size in bytes
-    """
-    if not size_str:
-        return 10 * 1024 * 1024  # Default 10MB
-
-    size_str = size_str.upper().strip()
-
-    multipliers = {"B": 1, "KB": 1024, "MB": 1024**2, "GB": 1024**3, "TB": 1024**4}
-
-    for suffix, multiplier in sorted(
-        multipliers.items(), key=lambda item: len(item[0]), reverse=True
-    ):
-        if size_str.endswith(suffix):
-            try:
-                number = float(size_str[: -len(suffix)])
-                return int(number * multiplier)
-            except ValueError:
-                continue
-
-    try:
-        return int(size_str)
-    except ValueError:
-        return 10 * 1024 * 1024  # Default 10MB
 
 
 def configure_external_loggers(level: str | int = logging.WARNING) -> None:
