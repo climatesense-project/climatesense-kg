@@ -776,8 +776,8 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
         side_effect=lambda targets, _executor: [success] * len(targets)
     )
 
-    computed = service._process_batch([target], offline=False, ignore_cache=False)
-    cached = service._process_batch([target], offline=False, ignore_cache=False)
+    computed = service.run()
+    cached = service.run()
 
     assert computed.succeeded == 1
     assert cached.cached == 1
@@ -794,7 +794,7 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
             )
         ]
     )
-    deferred = service._process_batch([target], offline=False, ignore_cache=False)
+    deferred = service.run()
     assert deferred.retryable_failures == 1
     assert service._compute_many.call_count == 1
 
@@ -806,8 +806,8 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
             )
         ]
     )
-    retained = service._process_batch([target], offline=False, ignore_cache=False)
-    forced = service._process_batch([target], offline=False, ignore_cache=True)
+    retained = service.run()
+    forced = service.run(ignore_cache=True)
     assert retained.permanent_failures == 1
     assert forced.succeeded == 1
     assert service._compute_many.call_count == 2
@@ -853,9 +853,10 @@ def test_extraction_batches_distribute_hosts(database: Database) -> None:
         rate_limit_delay=0,
         progress_interval_seconds=0,
     )
-    service._process_batch = Mock(  # type: ignore[method-assign]
+    service._restore_due = Mock(
         side_effect=lambda targets, **_options: (
-            batches.append(targets) or StageSummary(service.name)
+            batches.append(targets) or StageSummary(service.name),
+            [],
         )
     )
 
