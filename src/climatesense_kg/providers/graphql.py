@@ -12,7 +12,7 @@ from .base import BaseProvider
 
 
 class GraphQLResponseError(RuntimeError):
-    """Raised when a GraphQL response includes top-level errors."""
+    """Raised when a GraphQL response is malformed or includes top-level errors."""
 
 
 class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
@@ -59,9 +59,10 @@ class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
             self.logger.info(f"GraphQL request: offset={offset}, limit={batch_size}")
             response_data = self._make_request(endpoint, payload, timeout, max_retries)
 
-            if not response_data or "data" not in response_data:
-                self.logger.error("Invalid GraphQL response structure")
-                break
+            if "data" not in response_data:
+                raise GraphQLResponseError(
+                    "GraphQL response must include a 'data' field"
+                )
 
             data = response_data["data"]
             if not isinstance(data, Mapping):
@@ -108,7 +109,7 @@ class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
 
     def _make_request(
         self, endpoint: str, payload: dict[str, Any], timeout: int, max_retries: int
-    ) -> dict[str, Any] | None:
+    ) -> dict[str, Any]:
         """Make GraphQL request with retry logic."""
         headers = {
             "Content-Type": "application/json",
@@ -121,22 +122,22 @@ class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
                 )
                 response.raise_for_status()
                 result = response.json()
-                if isinstance(result, dict):
-                    errors = result.get("errors")
-                    if errors:
-                        messages = (
-                            [
-                                error.get("message", "Unknown GraphQL error")
-                                if isinstance(error, dict)
-                                else str(error)
-                                for error in errors
-                            ]
-                            if isinstance(errors, list)
-                            else [str(errors)]
-                        )
-                        raise GraphQLResponseError("; ".join(messages))
-                    return cast(dict[str, Any], result)
-                return None
+                if not isinstance(result, dict):
+                    raise GraphQLResponseError("GraphQL response must be a JSON object")
+                errors = result.get("errors")
+                if errors:
+                    messages = (
+                        [
+                            error.get("message", "Unknown GraphQL error")
+                            if isinstance(error, dict)
+                            else str(error)
+                            for error in errors
+                        ]
+                        if isinstance(errors, list)
+                        else [str(errors)]
+                    )
+                    raise GraphQLResponseError("; ".join(messages))
+                return cast(dict[str, Any], result)
 
             except requests.RequestException as e:
                 self.logger.warning(
@@ -150,7 +151,9 @@ class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
                     )
                     raise
 
-        return None
+        raise RuntimeError(
+            f"GraphQL retry loop exited without a response (max_retries={max_retries})"
+        )
 
     def get_cache_key_fields(self, config: GraphQLProviderConfig) -> dict[str, Any]:
         """Endpoint, query and variables affect cache."""

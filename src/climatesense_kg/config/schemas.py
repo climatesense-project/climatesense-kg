@@ -57,6 +57,8 @@ class GraphQLProviderConfig:
     def __post_init__(self) -> None:
         if self.batch_size <= 0:
             raise ValueError("GraphQL provider batch_size must be greater than zero")
+        if self.max_retries <= 0:
+            raise ValueError("GraphQL provider max_retries must be greater than zero")
 
 
 @dataclass
