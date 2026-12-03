@@ -6,6 +6,7 @@ import pytest
 
 from climatesense_kg.enrichers import CARDSEnricher
 from climatesense_kg.enrichers.cards_enricher import _load_classifier
+from climatesense_kg.enrichment import EnrichmentService, StoredEnrichment
 from climatesense_kg.processing import ProcessingResult
 
 _LOADER = "climatesense_kg.enrichers.cards_enricher._load_classifier"
@@ -52,7 +53,7 @@ def test_cards_matcher_labels_a_batch_with_one_call(make_review) -> None:
     )
 
 
-def test_cards_missing_label_is_retryable(make_review) -> None:
+def test_cards_missing_label_is_a_successful_empty_result(make_review) -> None:
     enricher = CARDSEnricher(classifier="llm", preset="climatesense-nslp")
     classifier = Mock()
     classifier.classify_batch.return_value = [None]
@@ -60,10 +61,46 @@ def test_cards_missing_label_is_retryable(make_review) -> None:
     with patch(_LOADER, return_value=classifier):
         result = enricher.compute_batch([subject])[0]
 
-    assert result == ProcessingResult.retryable(
-        {"error_type": "classification_failed", "classifier": "llm"}
-    )
+    assert result == ProcessingResult.success({"value": None})
     classifier.classify_batch.assert_called_once_with(["CO2 is plant food"])
+
+
+def test_cards_missing_label_converges_to_a_cache_hit(make_review) -> None:
+    enricher = CARDSEnricher(classifier="llm", preset="climatesense-nslp")
+    classifier = Mock()
+    classifier.classify_batch.return_value = [None]
+    review = make_review(claim="CO2 is plant food")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    stored: dict[str, StoredEnrichment] = {}
+    service._load = Mock(
+        side_effect=lambda _name, keys: {
+            key: stored[key] for key in keys if key in stored
+        }
+    )
+
+    def _remember(_name, results) -> None:
+        for subject, result in results:
+            stored[subject.key] = StoredEnrichment(
+                version=enricher.version,
+                input_hash=subject.input_hash,
+                config_hash=enricher.config_hash,
+                result=result,
+            )
+
+    service._store = Mock(side_effect=_remember)
+    with patch(_LOADER, return_value=classifier):
+        first = service._process_stage(
+            enricher, [review], offline=False, ignore_cache=False
+        )
+        second = service._process_stage(
+            enricher, [review], offline=False, ignore_cache=False
+        )
+
+    assert first.succeeded == 1
+    assert second.cached == 1
+    assert second.succeeded == 0
+    assert classifier.classify_batch.call_count == 1
+    assert review.claim.analysis.cards_category is None
 
 
 def test_cards_classifier_failure_makes_every_item_retryable(make_review) -> None:

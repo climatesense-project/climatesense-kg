@@ -188,7 +188,10 @@ class CARDSEnricher(Enricher):
                 )
                 for _item in items
             ]
-        return [self._label_result(label) for label in labels]
+        # A None label means nothing scored above the threshold: a
+        # deterministic outcome stored as a successful empty result, so
+        # the cached value converges instead of recomputing every run.
+        return [ProcessingResult.success({"value": label}) for label in labels]
 
     def compute_item(self, item: CanonicalClaimReview) -> ProcessingResult:
         return self.compute_items([item])[0]
@@ -200,16 +203,6 @@ class CARDSEnricher(Enricher):
         item.claim.analysis.cards_category = (
             value if isinstance(value, str) and CARDS_CODE.fullmatch(value) else None
         )
-
-    def _label_result(self, label: Any) -> ProcessingResult:
-        if label is None:
-            return ProcessingResult.retryable(
-                {
-                    "error_type": "classification_failed",
-                    "classifier": self.classifier,
-                }
-            )
-        return ProcessingResult.success({"value": label})
 
     def _batch_options(self) -> dict[str, Any]:
         if self.classifier == "matcher":
