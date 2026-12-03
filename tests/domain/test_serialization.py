@@ -4,6 +4,7 @@ from climatesense_kg.domain import (
     CanonicalClaim,
     CanonicalPerson,
     CanonicalRating,
+    Conspiracies,
     EntityMention,
     OrganizationReference,
     ReviewDocument,
@@ -23,6 +24,8 @@ def test_source_observation_json_round_trip_preserves_nested_domain_values() -> 
             confidence=0.91,
         )
     )
+    claim.analysis.conspiracies.mentioned.append("Flat Earth")
+    claim.analysis.conspiracies.promoted.append("Chemtrails")
     record = SourceReviewRecord(
         source=SourceReference.from_observation(
             source_name="source",
@@ -51,3 +54,4 @@ def test_source_observation_json_round_trip_preserves_nested_domain_values() -> 
     assert isinstance(restored.rating, CanonicalRating)
     assert isinstance(restored.authors[0], CanonicalPerson)
     assert isinstance(restored.claim.analysis.entities[0], EntityMention)
+    assert isinstance(restored.claim.analysis.conspiracies, Conspiracies)

@@ -385,12 +385,12 @@ class RDFGenerator:
             )
 
         # Conspiracies
-        for conspiracy in analysis.conspiracies["mentioned"]:
+        for conspiracy in analysis.conspiracies.mentioned:
             conspiracy_uri = URIRef(
                 f"{self.base_uri}/conspiracy/{self._encode_uri_segment(conspiracy)}"
             )
             self.graph.add((claim_uri, self.CIMPLE.mentionsConspiracy, conspiracy_uri))
-        for conspiracy in analysis.conspiracies["promoted"]:
+        for conspiracy in analysis.conspiracies.promoted:
             conspiracy_uri = URIRef(
                 f"{self.base_uri}/conspiracy/{self._encode_uri_segment(conspiracy)}"
             )

@@ -187,6 +187,14 @@ class EntityMention:
     properties: dict[str, list[EntityPropertyValue]] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Conspiracies:
+    """Conspiracy narratives a claim mentions or promotes."""
+
+    mentioned: list[str] = field(default_factory=list)
+    promoted: list[str] = field(default_factory=list)
+
+
 @dataclass
 class ClaimAnalysis:
     """Enrichment owned by claim-analysis stages."""
@@ -197,9 +205,7 @@ class ClaimAnalysis:
     political_leaning: str | None = None
     tropes: list[str] = field(default_factory=list)
     persuasion_techniques: list[str] = field(default_factory=list)
-    conspiracies: dict[str, list[str]] = field(
-        default_factory=lambda: {"mentioned": [], "promoted": []}
-    )
+    conspiracies: Conspiracies = field(default_factory=Conspiracies)
     climate_related: bool | None = None
     cards_category: str | None = None
     readability_score: float | None = None

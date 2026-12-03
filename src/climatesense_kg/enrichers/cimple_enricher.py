@@ -12,7 +12,7 @@ import requests
 
 from .. import USER_AGENT
 from ..config.enrichment import CIMPLE_MODELS, CimpleModelName
-from ..domain import CanonicalClaimReview
+from ..domain import CanonicalClaimReview, Conspiracies
 from ..processing import ProcessingResult
 from .base import Enricher
 
@@ -132,10 +132,10 @@ class CimpleModelEnricher(Enricher):
             analysis.persuasion_techniques = self._string_list(value)
         elif self.model == "conspiracies":
             conspiracies = value if isinstance(value, dict) else {}
-            analysis.conspiracies = {
-                "mentioned": self._string_list(conspiracies.get("mentioned")),
-                "promoted": self._string_list(conspiracies.get("promoted")),
-            }
+            analysis.conspiracies = Conspiracies(
+                mentioned=self._string_list(conspiracies.get("mentioned")),
+                promoted=self._string_list(conspiracies.get("promoted")),
+            )
         elif self.model == "climate_related":
             analysis.climate_related = value if isinstance(value, bool) else None
 
