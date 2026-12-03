@@ -101,6 +101,8 @@ def test_entity_property_enrichers_run_after_every_linker(tmp_path: Path) -> Non
         "    enabled: true\n"
         "  dbpedia_entity_properties:\n"
         "    enabled: true\n"
+        "    properties:\n"
+        "      - http://dbpedia.org/property/population\n"
         "  opentapioca:\n"
         "    enabled: true\n"
         "  refined:\n"

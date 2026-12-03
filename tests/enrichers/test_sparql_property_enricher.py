@@ -3,9 +3,14 @@
 from collections.abc import Callable
 from unittest.mock import Mock, patch
 
+import pytest
 import requests
 
-from climatesense_kg.domain import CanonicalClaimReview, EntityMention
+from climatesense_kg.domain import (
+    CanonicalClaimReview,
+    EntityMention,
+    EntityPropertyValue,
+)
 from climatesense_kg.enrichers import SparqlEntityPropertyEnricher
 from climatesense_kg.enrichers.base import EnrichmentSubject
 from climatesense_kg.processing import ResultStatus
@@ -13,7 +18,7 @@ from climatesense_kg.processing import ResultStatus
 
 def _property_enricher(
     *,
-    properties: list[str] | None = None,
+    properties: list[str],
     rate_limit_delay: float = 0.1,
     max_retries: int = 4,
 ) -> SparqlEntityPropertyEnricher:
@@ -40,6 +45,16 @@ def _property_subjects(
         EntityMention(uri=entity_uri, source="dbpedia_spotlight")
     )
     return enricher.subjects([review])
+
+
+def test_property_enricher_rejects_invalid_property_uri_at_construction() -> None:
+    with pytest.raises(ValueError, match=r"htp://dbpedia\.org/property/population"):
+        _property_enricher(properties=["htp://dbpedia.org/property/population"])
+
+
+def test_property_enricher_rejects_an_empty_property_list() -> None:
+    with pytest.raises(ValueError, match="requires property URIs"):
+        _property_enricher(properties=[])
 
 
 def test_property_enricher_groups_and_applies_entity_properties(make_review) -> None:
@@ -76,8 +91,38 @@ def test_property_enricher_groups_and_applies_entity_properties(make_review) -> 
     )
 
 
+def test_apply_item_round_trips_a_stored_payload() -> None:
+    property_uri = "http://example.test/property"
+    enricher = _property_enricher(properties=[property_uri])
+    entity = EntityMention(
+        uri="http://dbpedia.org/resource/Climate_change",
+        source="dbpedia_spotlight",
+    )
+    payload = {
+        "properties": {
+            property_uri: [
+                {
+                    "value": "example",
+                    "value_type": "literal",
+                    "datatype": None,
+                    "language": "en",
+                }
+            ]
+        }
+    }
+    expected = [
+        EntityPropertyValue(value="example", value_type="literal", language="en")
+    ]
+
+    enricher.apply_item(entity, payload)
+    assert entity.properties[property_uri] == expected
+
+    enricher.apply_item(entity, payload)
+    assert entity.properties[property_uri] == expected
+
+
 def test_property_dependency_healthcheck_probes_the_property_query_shape() -> None:
-    enricher = _property_enricher(properties=[])
+    enricher = _property_enricher(properties=["http://example.test/property"])
     response = Mock(status_code=200)
     with patch("requests.get", return_value=response) as request:
         assert enricher.is_available()
