@@ -8,11 +8,8 @@ from urllib.parse import quote, urlsplit, urlunsplit
 import defusedxml.ElementTree as ET
 
 from ..config.schemas import XWikiProviderConfig
-from ..utils.text_processing import (
-    _fetch_public_url,
-    redact_url_credentials,
-    sanitize_url,
-)
+from ..utils.http_fetch import fetch_public_url
+from ..utils.text_processing import redact_url_credentials, sanitize_url
 from .base import BaseProvider
 
 
@@ -134,7 +131,7 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
         """Fetch all pages for a specific tag."""
         url = f"{base_url}/rest/wikis/xwiki/tags/{quote(tag)}"
 
-        response = _fetch_public_url(
+        response = fetch_public_url(
             url,
             headers={"Accept": "application/xml"},
             timeout=timeout,
@@ -237,7 +234,7 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
             return cache[property_url]
 
         try:
-            response = _fetch_public_url(
+            response = fetch_public_url(
                 property_url,
                 headers={"Accept": "application/json"},
                 timeout=timeout,
@@ -275,7 +272,7 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
             return None
 
         try:
-            response = _fetch_public_url(
+            response = fetch_public_url(
                 page_api_url,
                 headers={"Accept": "application/xml"},
                 timeout=timeout,

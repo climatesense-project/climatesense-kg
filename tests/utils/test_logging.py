@@ -1,6 +1,7 @@
 """Tests for logging utilities."""
 
 import pytest
+
 from climatesense_kg.utils.logging import parse_file_size
 
 

@@ -4,6 +4,7 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
+
 from climatesense_kg.config.schemas import XWikiProviderConfig
 from climatesense_kg.providers.xwiki import PageSummary, XWikiProvider
 
@@ -11,7 +12,7 @@ from climatesense_kg.providers.xwiki import PageSummary, XWikiProvider
 class TestXWikiProvider:
     """Tests for safe XWiki page-detail fetching."""
 
-    @patch("climatesense_kg.providers.xwiki._fetch_public_url")
+    @patch("climatesense_kg.providers.xwiki.fetch_public_url")
     def test_detail_requests_are_restricted_to_configured_origin(
         self, mock_fetch: Mock
     ) -> None:
@@ -47,7 +48,7 @@ class TestXWikiProvider:
         )
         response.raise_for_status.assert_called_once_with()
 
-    @patch("climatesense_kg.providers.xwiki._fetch_public_url")
+    @patch("climatesense_kg.providers.xwiki.fetch_public_url")
     def test_media_site_is_derived_and_cached(self, mock_fetch: Mock) -> None:
         response = Mock()
         response.json.return_value = {
@@ -84,7 +85,7 @@ class TestXWikiProvider:
         )
         response.raise_for_status.assert_called_once_with()
 
-    @patch("climatesense_kg.providers.xwiki._fetch_public_url")
+    @patch("climatesense_kg.providers.xwiki.fetch_public_url")
     def test_tag_listing_requests_are_restricted_to_configured_origin(
         self, mock_fetch: Mock
     ) -> None:

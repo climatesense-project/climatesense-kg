@@ -6,26 +6,341 @@ from collections import defaultdict, deque
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
+from enum import Enum, StrEnum
+from html.parser import HTMLParser
 import logging
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
+import requests
+import trafilatura  # pyright: ignore[reportMissingTypeStubs]
 
+from . import USER_AGENT
 from .identity.fingerprints import fingerprint_text
 from .processing import ProcessingResult, ResultStatus, StageSummary, stable_hash
+from .utils.http_fetch import (
+    _DNSResolutionError,
+    _parse_retry_after,
+    _read_bounded_text_response,
+    _ResponseTooLargeError,
+    _UnsafeURLError,
+    _UnsupportedContentError,
+    fetch_public_url,
+)
 from .utils.progress import ProgressLogger
 from .utils.text_processing import (
-    ExtractionErrorType,
-    TextExtractionResult,
-    fetch_and_extract_text,
+    normalize_analysis_text,
     redact_url_credentials,
+    sanitize_url,
 )
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_DOCUMENT_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
+    "User-Agent": USER_AGENT,
+}
+
+# AFP's edge rejects generic HTTP clients, but accepts a coherent browser
+# navigation request. Keep this compatibility profile limited to AFP-owned
+# hosts instead of impersonating a browser for every extracted document.
+_AFP_DOCUMENT_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.7",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"
+    ),
+    "Sec-CH-UA": ('"Chromium";v="139", "Not=A?Brand";v="24", "Google Chrome";v="139"'),
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-User": "?1",
+    "Sec-Fetch-Dest": "document",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+
+class ExtractionErrorType(Enum):
+    """Error types for text extraction operations."""
+
+    INVALID_INPUT = "invalid_input"
+    INVALID_URL = "invalid_url"
+    DNS = "dns"
+    TIMEOUT = "timeout"
+    CONNECTION = "connection"
+    HTTP_ERROR = "http"
+    ACCESS_CHALLENGE = "access_challenge"
+    REQUEST_ERROR = "request"
+    DOWNLOAD_FAILED = "download_failed"
+    RESPONSE_TOO_LARGE = "response_too_large"
+    UNSUPPORTED_CONTENT = "unsupported_content"
+    EXTRACTION_FAILED = "extraction_failed"
+    UNKNOWN = "unknown"
+
+    @property
+    def is_retryable(self) -> bool:
+        """Return True if this error type should be retried."""
+        retryable_types = {
+            ExtractionErrorType.TIMEOUT,
+            ExtractionErrorType.CONNECTION,
+            ExtractionErrorType.REQUEST_ERROR,
+            ExtractionErrorType.DOWNLOAD_FAILED,
+            ExtractionErrorType.UNKNOWN,
+        }
+        return self in retryable_types
+
+
+@dataclass
+class TextExtractionResult:
+    """Result of text extraction operation."""
+
+    success: bool
+    content: str = ""
+    error_message: str = ""
+    error_type: ExtractionErrorType | None = None
+    final_url: str | None = None
+    canonical_url: str | None = None
+    http_status: int | None = None
+    retry_at: datetime | None = None
+
+    @property
+    def retryable_immediately(self) -> bool:
+        """Return whether another request is useful during the current run."""
+
+        if self.error_type is ExtractionErrorType.HTTP_ERROR:
+            return self.http_status == 408 or bool(
+                self.http_status is not None and self.http_status >= 500
+            )
+        return bool(self.error_type and self.error_type.is_retryable)
+
+
+class _CanonicalLinkParser(HTMLParser):
+    """Capture the first HTML canonical link without constructing a DOM."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.href: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self.href is not None or tag.casefold() != "link":
+            return
+        values = {name.casefold(): value for name, value in attrs}
+        relations = (values.get("rel") or "").casefold().split()
+        href = values.get("href")
+        if "canonical" in relations and href:
+            self.href = href.strip()
+
+
+def _extract_canonical_url(document: str, final_url: str) -> str | None:
+    parser = _CanonicalLinkParser()
+    try:
+        parser.feed(document)
+    except Exception:
+        return None
+    if not parser.href:
+        return None
+    return sanitize_url(urljoin(final_url, parser.href))
+
+
+def _looks_like_access_challenge(document: str, response_url: str) -> bool:
+    """Conservatively identify bot challenges returned with HTTP 200."""
+
+    lowered = document[:200_000].casefold()
+    url_path = urlparse(response_url).path.casefold()
+    strong_markers = (
+        "cf-chl-",
+        "/cdn-cgi/challenge-platform/",
+        'id="challenge-form"',
+        "id='challenge-form'",
+    )
+    if "/cdn-cgi/challenge-platform/" in url_path or any(
+        marker in lowered for marker in strong_markers
+    ):
+        return True
+
+    challenge_markers = (
+        "verify you are human",
+        "checking your browser",
+        "enable javascript and cookies",
+        "g-recaptcha",
+        "hcaptcha",
+        "cf-turnstile",
+        "attention required! | cloudflare",
+    )
+    return sum(marker in lowered for marker in challenge_markers) >= 2
+
+
+def _document_headers_for_url(url: str) -> dict[str, str]:
+    """Return the request profile appropriate for a document URL."""
+    hostname = (urlparse(url).hostname or "").rstrip(".").casefold()
+    profile = (
+        _AFP_DOCUMENT_HEADERS
+        if hostname == "afp.com" or hostname.endswith(".afp.com")
+        else _DEFAULT_DOCUMENT_HEADERS
+    )
+    return dict(profile)
+
+
+def fetch_and_extract_text(url: str, timeout: float = 10) -> TextExtractionResult:
+    """
+    Fetch and extract main text content from a URL using trafilatura.
+
+    This function attempts to fetch web content and extract the main text
+    using trafilatura's content extraction capabilities.
+
+    Args:
+        url: URL to fetch and extract text from
+
+    Returns:
+        TextExtractionResult: Result containing extracted text or error information
+    """
+    if not url:
+        return TextExtractionResult(
+            success=False,
+            error_message="Empty URL provided",
+            error_type=ExtractionErrorType.INVALID_INPUT,
+        )
+
+    sanitized_url = sanitize_url(url)
+    if not sanitized_url:
+        logger.warning("Invalid URL provided for text extraction")
+        return TextExtractionResult(
+            success=False,
+            error_message="Invalid URL format",
+            error_type=ExtractionErrorType.INVALID_URL,
+        )
+
+    try:
+        response = fetch_public_url(
+            sanitized_url,
+            timeout=timeout,
+            header_provider=_document_headers_for_url,
+        )
+        try:
+            response.raise_for_status()
+            downloaded = _read_bounded_text_response(response)
+            response_url = response.url
+            final_url = (
+                sanitize_url(response_url)
+                if isinstance(response_url, str)
+                else sanitized_url
+            ) or sanitized_url
+        finally:
+            response.close()
+
+        if downloaded:
+            canonical_url = _extract_canonical_url(downloaded, final_url)
+            if _looks_like_access_challenge(downloaded, final_url):
+                logger.warning("Access challenge returned for URL: %s", sanitized_url)
+                return TextExtractionResult(
+                    success=False,
+                    error_message="Website returned an access challenge",
+                    error_type=ExtractionErrorType.ACCESS_CHALLENGE,
+                    final_url=final_url,
+                )
+            main_text: str | None = trafilatura.extract(  # pyright: ignore[reportUnknownMemberType]
+                downloaded
+            )
+            if main_text:
+                analysis_text = normalize_analysis_text(main_text)
+                return TextExtractionResult(
+                    success=True,
+                    content=analysis_text,
+                    final_url=final_url,
+                    canonical_url=canonical_url,
+                )
+            else:
+                logger.warning(f"No text content extracted from URL: {sanitized_url}")
+                return TextExtractionResult(
+                    success=False,
+                    error_message="No text content found",
+                    error_type=ExtractionErrorType.EXTRACTION_FAILED,
+                )
+
+        logger.warning(f"No content downloaded from URL: {sanitized_url}")
+        return TextExtractionResult(
+            success=False,
+            error_message="No content downloaded",
+            error_type=ExtractionErrorType.DOWNLOAD_FAILED,
+        )
+
+    except _UnsafeURLError as e:
+        logger.warning("Rejected unsafe URL during text extraction: %s", e)
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.INVALID_URL,
+        )
+    except _ResponseTooLargeError as e:
+        logger.warning("Rejected oversized URL response: %s", e)
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.RESPONSE_TOO_LARGE,
+        )
+    except _UnsupportedContentError as e:
+        logger.warning("Rejected unsupported URL response: %s", e)
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.UNSUPPORTED_CONTENT,
+        )
+    except ValueError as e:
+        logger.warning("Rejected URL response during text extraction: %s", e)
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.DOWNLOAD_FAILED,
+        )
+    except requests.Timeout as e:
+        logger.error(f"Timeout fetching URL {sanitized_url}: {e}")
+        return TextExtractionResult(
+            success=False, error_message=str(e), error_type=ExtractionErrorType.TIMEOUT
+        )
+    except _DNSResolutionError as e:
+        logger.error("DNS error for URL %s: %s", sanitized_url, e)
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.DNS,
+        )
+    except requests.ConnectionError as e:
+        logger.error(f"Connection error for URL {sanitized_url}: {e}")
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.CONNECTION,
+        )
+    except requests.HTTPError as e:
+        logger.error(f"HTTP error for URL {sanitized_url}: {e}")
+        status_code = e.response.status_code if e.response is not None else None
+        retry_at = (
+            _parse_retry_after(e.response.headers.get("Retry-After"))
+            if e.response is not None
+            else None
+        )
+        return TextExtractionResult(
+            success=False,
+            error_message=f"HTTP {status_code or 'unknown'}: {e}",
+            error_type=ExtractionErrorType.HTTP_ERROR,
+            http_status=status_code,
+            retry_at=retry_at,
+        )
+    except requests.RequestException as e:
+        logger.error(f"Request error for URL {sanitized_url}: {e}")
+        return TextExtractionResult(
+            success=False,
+            error_message=str(e),
+            error_type=ExtractionErrorType.REQUEST_ERROR,
+        )
+    except Exception as e:
+        logger.error(f"Unexpected error extracting text from URL {sanitized_url}: {e}")
+        return TextExtractionResult(
+            success=False, error_message=str(e), error_type=ExtractionErrorType.UNKNOWN
+        )
 
 
 class FailureCategory(StrEnum):

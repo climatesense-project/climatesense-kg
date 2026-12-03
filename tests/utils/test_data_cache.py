@@ -6,6 +6,7 @@ import time
 from unittest.mock import patch
 
 import pytest
+
 from climatesense_kg.utils.data_cache import DataCache
 
 
