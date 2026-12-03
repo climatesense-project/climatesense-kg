@@ -70,7 +70,7 @@ class RDFGenerator:
         """Project one review as an independent N-Triples fragment."""
 
         self._reset_graph()
-        self._generate_claim_review_rdf(claim_review, set())
+        self._generate_claim_review_rdf(claim_review)
         serialized = self.graph.serialize(format="nt", encoding="utf-8")
         return serialized if isinstance(serialized, bytes) else serialized.encode()
 
@@ -148,31 +148,23 @@ class RDFGenerator:
             if property_entity_uris is None or entity.uri in property_entity_uris:
                 self._add_entity_properties(entity_uri, entity.properties)
 
-    def _generate_people_rdf(
-        self, people: list[CanonicalPerson], generated_uris: set[str]
-    ) -> list[URIRef]:
+    def _generate_people_rdf(self, people: list[CanonicalPerson]) -> list[URIRef]:
         """Generate RDF nodes for canonical people and return their URIs."""
 
         person_nodes: list[URIRef] = []
         for person in people or []:
-            node = self._generate_person_rdf(person, generated_uris)
+            node = self._generate_person_rdf(person)
             if node is not None:
                 person_nodes.append(node)
         return person_nodes
 
-    def _generate_person_rdf(
-        self, person: CanonicalPerson, generated_uris: set[str]
-    ) -> URIRef | None:
+    def _generate_person_rdf(self, person: CanonicalPerson) -> URIRef | None:
         """Create RDF triples for a person and return the node used."""
 
         if not person.name and not person.website:
             return None
 
         person_uri = URIRef(self.get_full_uri(person.uri))
-        if str(person_uri) in generated_uris:
-            return person_uri
-
-        generated_uris.add(str(person_uri))
 
         self.graph.add((person_uri, RDF.type, self.SCHEMA.Person))
         if person.name:
@@ -195,26 +187,18 @@ class RDFGenerator:
 
         return person_uri
 
-    def _generate_claim_review_rdf(
-        self, claim_review: CanonicalClaimReview, generated_uris: set[str]
-    ) -> None:
+    def _generate_claim_review_rdf(self, claim_review: CanonicalClaimReview) -> None:
         """Generate RDF for a single claim review."""
 
         # Organization metadata lives exclusively in the curated organization graph.
         org_uri = URIRef(self.get_full_uri(claim_review.organization.uri))
 
-        # Generate people RDF
-        person_uris = self._generate_people_rdf(claim_review.authors, generated_uris)
+        person_uris = self._generate_people_rdf(claim_review.authors)
+        claim_uri = self._generate_claim_rdf(claim_review.claim)
 
-        # Generate claim RDF
-        claim_uri = self._generate_claim_rdf(claim_review.claim, generated_uris)
-
-        # Generate rating RDF
         rating_uri = None
         if claim_review.rating:
-            rating_uri = self._generate_rating_rdf(
-                claim_review.rating, generated_uris, org_uri
-            )
+            rating_uri = self._generate_rating_rdf(claim_review.rating, org_uri)
 
         # Generate claim review RDF
         review_uri = URIRef(self.get_full_uri(claim_review.uri))
@@ -327,18 +311,12 @@ class RDFGenerator:
                     )
                 )
 
-    def _generate_claim_rdf(
-        self, claim: CanonicalClaim, generated_uris: set[str]
-    ) -> URIRef:
+    def _generate_claim_rdf(self, claim: CanonicalClaim) -> URIRef:
         """Generate RDF for a claim."""
         claim_uri = URIRef(self.get_full_uri(claim.uri))
 
-        if str(claim_uri) not in generated_uris:
-            generated_uris.add(str(claim_uri))
-
-            # Invariant claim properties only need to be emitted once.
-            self.graph.add((claim_uri, RDF.type, self.SCHEMA.Claim))
-            self.graph.add((claim_uri, self.SCHEMA.text, Literal(claim.text)))
+        self.graph.add((claim_uri, RDF.type, self.SCHEMA.Claim))
+        self.graph.add((claim_uri, self.SCHEMA.text, Literal(claim.text)))
 
         # Headline
         if claim.headline:
@@ -431,20 +409,12 @@ class RDFGenerator:
         return claim_uri
 
     def _generate_rating_rdf(
-        self,
-        rating: CanonicalRating,
-        generated_uris: set[str],
-        organization_uri: URIRef,
+        self, rating: CanonicalRating, organization_uri: URIRef
     ) -> URIRef:
         """Generate RDF for a rating."""
         rating_uri = URIRef(self.get_full_uri(rating.uri_for(str(organization_uri))))
 
         self.graph.add((rating_uri, self.SCHEMA.author, organization_uri))
-
-        if str(rating_uri) in generated_uris:
-            return rating_uri
-
-        generated_uris.add(str(rating_uri))
 
         # Rating type
         self.graph.add((rating_uri, RDF.type, self.SCHEMA.Rating))
