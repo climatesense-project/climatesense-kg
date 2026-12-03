@@ -1,12 +1,6 @@
 """RDF generator which converts canonical data to RDF format."""
 
-import fcntl
 import logging
-import os
-from pathlib import Path
-import stat
-import tempfile
-from typing import Any
 from urllib.parse import quote
 
 from rdflib import Graph, Literal, Namespace, URIRef
@@ -15,7 +9,6 @@ from rdflib.namespace import OWL, RDF, XSD
 from ..domain import (
     CanonicalClaim,
     CanonicalClaimReview,
-    CanonicalOrganization,
     CanonicalPerson,
     CanonicalRating,
     EntityMention,
@@ -23,39 +16,18 @@ from ..domain import (
 )
 from ..utils.text_processing import sanitize_url
 
-logger = logging.getLogger(__name__)
-
 
 class RDFGenerator:
     """RDF generator using rdflib."""
 
-    # Supported output formats
-    SUPPORTED_FORMATS = {
-        "turtle",
-        "ttl",
-        "xml",
-        "rdf",
-        "rdf/xml",
-        "n3",
-        "nt",
-        "json-ld",
-        "jsonld",
-        "trig",
-        "pretty-xml",
-        "nquads",
-        "nq",
-    }
-
-    def __init__(self, base_uri: str, **kwargs: Any):
+    def __init__(self, base_uri: str):
         """
         Initialize RDF generator.
 
         Args:
             base_uri: Base URI for generated RDF
-            **kwargs: Additional configuration options
         """
         self.base_uri = base_uri.rstrip("/")
-        self.config = kwargs
         self.logger = logging.getLogger(f"{__name__}.{self.__class__.__name__}")
 
         self._setup_namespaces()
@@ -90,147 +62,9 @@ class RDFGenerator:
         for prefix, uri in self.namespaces.items():
             self.graph.bind(prefix, Namespace(uri))
 
-    def generate(
-        self, claim_reviews: list[CanonicalClaimReview], output_format: str
-    ) -> str:
-        """
-        Generate RDF from canonical claim reviews.
-
-        Args:
-            claim_reviews: List of canonical claim reviews
-            output_format: Output format (turtle, xml, n3, nt, json-ld, etc.)
-
-        Returns:
-            str: RDF serialization in the specified format
-
-        Raises:
-            ValueError: If output format is not supported
-        """
-        rdf_content, _ = self._generate_with_results(claim_reviews, output_format)
-        return rdf_content
-
-    def _generate_with_results(
-        self, claim_reviews: list[CanonicalClaimReview], output_format: str
-    ) -> tuple[str, list[str]]:
-        """Generate RDF and return its content and successfully generated review URIs."""
-        successful_review_uris = self._build_claim_review_graph(claim_reviews)
-        return self._serialize_graph(output_format), successful_review_uris
-
-    def _build_claim_review_graph(
-        self, claim_reviews: list[CanonicalClaimReview]
-    ) -> list[str]:
-        """Build the core graph and return successfully projected review URIs."""
-
-        self._reset_graph()
-        generated_uris: set[str] = set()
-        successful_review_uris: list[str] = []
-
-        for claim_review in claim_reviews:
-            try:
-                self._generate_claim_review_rdf(claim_review, generated_uris)
-            except Exception as e:
-                self.logger.error(
-                    f"Error generating RDF for claim review {claim_review.uri}: {e}"
-                )
-                continue
-            successful_review_uris.append(claim_review.uri)
-        return successful_review_uris
-
-    def _generate_entity_enrichment_with_results(
-        self,
-        claim_reviews: list[CanonicalClaimReview],
-        output_format: str,
-        entity_sources: frozenset[str],
-    ) -> tuple[str, list[str]]:
-        """Generate entity-linking RDF and return contributing review URIs."""
-        successful_review_uris = self._build_entity_enrichment_graph(
-            claim_reviews, entity_sources
-        )
-        return self._serialize_graph(output_format), successful_review_uris
-
-    def _build_entity_enrichment_graph(
-        self,
-        claim_reviews: list[CanonicalClaimReview],
-        entity_sources: frozenset[str],
-    ) -> list[str]:
-        """Build one provider-owned entity graph."""
-
-        self._reset_graph()
-        successful_review_uris: list[str] = []
-
-        for claim_review in claim_reviews:
-            if not self.has_entity_enrichment(claim_review, entity_sources):
-                continue
-            try:
-                self._generate_entity_enrichment_rdf(claim_review, entity_sources)
-            except Exception as exc:
-                self.logger.error(
-                    "Error generating entity enrichment RDF for claim review %s: %s",
-                    claim_review.uri,
-                    exc,
-                )
-                continue
-            successful_review_uris.append(claim_review.uri)
-        return successful_review_uris
-
     def _reset_graph(self) -> None:
         self.graph = Graph()
         self._bind_namespaces()
-
-    def _validate_output_format(self, output_format: str) -> str:
-        if output_format.lower() not in self.SUPPORTED_FORMATS:
-            raise ValueError(
-                f"Unsupported format: {output_format}. "
-                f"Supported formats: {sorted(self.SUPPORTED_FORMATS)}"
-            )
-        return self._normalize_format_name(output_format)
-
-    def _serialize_graph(self, output_format: str) -> str:
-        """Serialize the current graph using the public output format name."""
-        rdflib_format = self._validate_output_format(output_format)
-        try:
-            return self.graph.serialize(format=rdflib_format)
-        except Exception as exc:
-            raise ValueError(
-                f"Failed to serialize RDF as {output_format}: {exc}"
-            ) from exc
-
-    def save(
-        self,
-        claim_reviews: list[CanonicalClaimReview],
-        output_path: str | Path,
-        output_format: str,
-    ) -> list[str]:
-        """
-        Generate RDF and save to file.
-
-        Args:
-            claim_reviews: List of canonical claim reviews
-            output_path: Output file path
-            output_format: Output format (turtle, xml, n3, nt, json-ld, etc.)
-
-        Returns:
-            URIs of claim reviews that were successfully added to the RDF graph
-        """
-        successful_review_uris = self._build_claim_review_graph(claim_reviews)
-        self._save_graph(output_path, output_format)
-        return successful_review_uris
-
-    def save_entity_enrichment(
-        self,
-        claim_reviews: list[CanonicalClaimReview],
-        output_path: str | Path,
-        output_format: str,
-        *,
-        entity_sources: frozenset[str],
-    ) -> list[str]:
-        """Generate and save RDF owned by one entity enrichment graph."""
-        successful_review_uris = self._build_entity_enrichment_graph(
-            claim_reviews,
-            entity_sources,
-        )
-        self._save_graph(output_path, output_format)
-        return successful_review_uris
 
     def project_claim_review_nt(self, claim_review: CanonicalClaimReview) -> bytes:
         """Project one review as an independent N-Triples fragment."""
@@ -257,64 +91,6 @@ class RDFGenerator:
         )
         serialized = self.graph.serialize(format="nt", encoding="utf-8")
         return serialized if isinstance(serialized, bytes) else serialized.encode()
-
-    def _save_graph(self, output_path: str | Path, output_format: str) -> None:
-        """Serialize the current graph directly into an atomic temporary file."""
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        rdflib_format = self._validate_output_format(output_format)
-
-        lock_path = output_path.with_suffix(f"{output_path.suffix}.lock")
-        with lock_path.open("a+b") as lock_file:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-            temp_path: Path | None = None
-            try:
-                output_mode = (
-                    stat.S_IMODE(output_path.stat().st_mode)
-                    if output_path.exists()
-                    else 0o644
-                )
-                with tempfile.NamedTemporaryFile(
-                    mode="wb",
-                    dir=output_path.parent,
-                    prefix=f".{output_path.name}.",
-                    suffix=".tmp",
-                    delete=False,
-                ) as temp_file:
-                    temp_path = Path(temp_file.name)
-                    os.fchmod(temp_file.fileno(), output_mode)
-
-                try:
-                    self.graph.serialize(
-                        destination=temp_path,
-                        format=rdflib_format,
-                        encoding="utf-8",
-                    )
-                except Exception as exc:
-                    raise ValueError(
-                        f"Failed to serialize RDF as {output_format}: {exc}"
-                    ) from exc
-                with temp_path.open("rb") as serialized:
-                    os.fsync(serialized.fileno())
-
-                os.replace(temp_path, output_path)
-                temp_path = None
-            finally:
-                if temp_path is not None:
-                    temp_path.unlink(missing_ok=True)
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-
-        self.logger.info(
-            f"RDF saved to {output_path} in {output_format} format with {len(self.graph)} triples"
-        )
-
-    @staticmethod
-    def has_entity_enrichment(
-        claim_review: CanonicalClaimReview, entity_sources: frozenset[str]
-    ) -> bool:
-        """Return whether a review contains an entity owned by the given sources."""
-
-        return bool(RDFGenerator.entity_uris(claim_review, entity_sources))
 
     @staticmethod
     def entity_uris(
@@ -372,27 +148,6 @@ class RDFGenerator:
             if property_entity_uris is None or entity.uri in property_entity_uris:
                 self._add_entity_properties(entity_uri, entity.properties)
 
-    def _normalize_format_name(self, format_name: str) -> str:
-        """
-        Normalize format name for rdflib.
-
-        Args:
-            format_name: Input format name
-
-        Returns:
-            str: Normalized format name for rdflib
-        """
-        format_mapping = {
-            "ttl": "turtle",
-            "rdf": "xml",
-            "rdf/xml": "xml",
-            "jsonld": "json-ld",
-            "nq": "nquads",
-        }
-
-        normalized = format_name.lower()
-        return format_mapping.get(normalized, normalized)
-
     def _generate_people_rdf(
         self, people: list[CanonicalPerson], generated_uris: set[str]
     ) -> list[URIRef]:
@@ -446,7 +201,7 @@ class RDFGenerator:
         """Generate RDF for a single claim review."""
 
         # Organization metadata lives exclusively in the curated organization graph.
-        org_uri = self._get_organization_uri(claim_review.organization)
+        org_uri = URIRef(self.get_full_uri(claim_review.organization.uri))
 
         # Generate people RDF
         person_uris = self._generate_people_rdf(claim_review.authors, generated_uris)
@@ -571,11 +326,6 @@ class RDFGenerator:
                         Literal(claim_review.license_url),
                     )
                 )
-
-    def _get_organization_uri(self, organization: CanonicalOrganization) -> URIRef:
-        """Return the catalog-assigned organization URI."""
-
-        return URIRef(self.get_full_uri(organization.uri))
 
     def _generate_claim_rdf(
         self, claim: CanonicalClaim, generated_uris: set[str]

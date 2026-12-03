@@ -397,7 +397,7 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
         assert any(link["kind"] in {"url", "text_hash"} for link in proof["links"])
     base = "http://data.climatesense-project.eu"
     generator = RDFGenerator(base)
-    graph = Graph().parse(data=generator.generate([review], "nt"), format="nt")
+    graph = Graph().parse(data=generator.project_claim_review_nt(review), format="nt")
     assert (
         URIRef(f"{base}/claim-review/{retired_review}"),
         OWL.sameAs,
@@ -468,13 +468,13 @@ def test_later_merge_updates_history_to_current_survivor(database: Database) -> 
     middle = next(
         item
         for item in _project(database)
-        if item.review_url == b.document.observed_url
+        if item.document.preferred_url == b.document.observed_url
     )
     _install(database, [a, b, c], batch_size=1)
     last = next(
         item
         for item in _project(database)
-        if item.review_url == c.document.observed_url
+        if item.document.preferred_url == c.document.observed_url
     )
     _extract(
         database,
@@ -609,7 +609,9 @@ def test_identity_rejects_observation_assigned_to_another_organization(
     records = _records()
     _install(database, records, batch_size=2)
     foreign = next(
-        item for item in _project(database) if "africacheck.org" in item.review_url
+        item
+        for item in _project(database)
+        if "africacheck.org" in item.document.preferred_url
     )
     with database.pool.connection() as connection, connection.cursor() as cursor:
         cursor.execute(

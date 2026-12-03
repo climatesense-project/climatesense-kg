@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import hashlib
 import json
-from typing import Any
 from uuid import UUID
 
 from ..utils.ratings import VALID_NORMALIZED_RATINGS
@@ -328,16 +327,6 @@ class CanonicalClaimReview:
         return f"claim-review/{self.id}"
 
     @property
-    def key(self) -> str:
-        """Canonical persistence key used by semantic enrichment stages."""
-
-        return str(self.id)
-
-    @property
-    def review_url(self) -> str:
-        return self.document.preferred_url
-
-    @property
     def review_text(self) -> str | None:
         return self.document.content
 
@@ -420,14 +409,3 @@ class CanonicalClaimReview:
             ),
             observations={record.source.record_key: record for record in observations},
         )
-
-    def to_debug_dict(self) -> dict[str, Any]:
-        """Return concise identity and provenance diagnostics."""
-
-        return {
-            "id": str(self.id),
-            "claim_uri": self.claim.uri,
-            "organization_uri": self.organization.uri,
-            "urls": sorted(self.document.urls),
-            "sources": sorted(self.source_names),
-        }

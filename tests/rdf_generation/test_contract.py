@@ -26,6 +26,16 @@ SCHEMA = "http://schema.org/"
 BASE = "http://data.climatesense-project.eu"
 
 
+def _projected_graph(generator: RDFGenerator, *reviews: CanonicalClaimReview) -> Graph:
+    """Parse the union of the per-review N-Triples projections into one graph."""
+    return Graph().parse(
+        data=b"\n".join(
+            generator.project_claim_review_nt(review) for review in reviews
+        ),
+        format="nt",
+    )
+
+
 def _review(organization: CanonicalOrganization) -> CanonicalClaimReview:
     return CanonicalClaimReview(
         id=UUID("550e8400-e29b-41d4-a716-446655440000"),
@@ -54,9 +64,7 @@ def test_resolved_review_projects_one_uuid_iri_with_all_url_aliases() -> None:
     )
     review = _review(organization)
 
-    graph = Graph().parse(
-        data=RDFGenerator(BASE).generate([review], "turtle"), format="turtle"
-    )
+    graph = _projected_graph(RDFGenerator(BASE), review)
     review_uri = URIRef(f"{BASE}/{review.uri}")
 
     assert (review_uri, RDF.type, URIRef(f"{SCHEMA}ClaimReview")) in graph
@@ -81,9 +89,7 @@ def test_source_rating_iri_is_scoped_to_organization() -> None:
     second = _review(second_organization)
     second.id = UUID("550e8400-e29b-41d4-a716-446655440099")
 
-    graph = Graph().parse(
-        data=RDFGenerator(BASE).generate([first, second], "turtle"), format="turtle"
-    )
+    graph = _projected_graph(RDFGenerator(BASE), first, second)
     rating_nodes = set(graph.subjects(RDF.type, URIRef(f"{SCHEMA}Rating")))
 
     assert len(rating_nodes) == 2
@@ -108,10 +114,7 @@ def test_streamed_ntriples_is_graph_equivalent_to_buffered_generation(
     second.document.urls = {"https://factual.ro/another"}
     second.document.preferred_url = "https://factual.ro/another"
 
-    expected = Graph().parse(
-        data=RDFGenerator(BASE).generate([first, second], "nt"),
-        format="nt",
-    )
+    expected = _projected_graph(RDFGenerator(BASE), first, second)
     reader = Mock()
     reader.count.return_value = 2
     reader.iter_batches.return_value = iter([[first], [second]])
@@ -385,8 +388,6 @@ def test_cards_category_links_the_review_to_the_vocabulary_concept() -> None:
     review_uri = URIRef(f"{BASE}/{review.uri}")
     concept = URIRef("https://purl.net/climatesense/cards/ns#2_1")
 
-    turtle = RDFGenerator(BASE).generate([review], "turtle")
-    graph = Graph().parse(data=turtle, format="turtle")
+    graph = _projected_graph(RDFGenerator(BASE), review)
 
     assert list(graph.objects(review_uri, URIRef(f"{SCHEMA}about"))) == [concept]
-    assert "@prefix cards: <https://purl.net/climatesense/cards/ns#>" in turtle
