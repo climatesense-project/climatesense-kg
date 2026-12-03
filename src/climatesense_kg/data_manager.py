@@ -66,9 +66,6 @@ class DataManager:
         provider_config = source_config.provider
         cache_ttl_hours = source_config.cache_ttl_hours
 
-        if not provider_config:
-            raise ValueError(f"Source config for '{source_name}' must have a provider")
-
         self.logger.info(f"Getting data for source: {source_name}")
 
         try:

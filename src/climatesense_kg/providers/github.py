@@ -42,24 +42,17 @@ class GitHubProvider(BaseProvider[GitHubProviderConfig]):
 
     def fetch(self, config: GitHubProviderConfig) -> bytes:
         """Fetch data from GitHub based on configured mode."""
-        repository = config.repository
-        if not repository:
-            raise ValueError("GitHubProvider requires 'repository' in config")
-
-        mode = getattr(config, "mode", "release")
+        mode = config.mode
 
         if mode == "repository":
-            path = config.repository_path
-            if not path:
-                raise ValueError(
-                    "GitHubProvider configured for repository mode requires 'repository_path'"
-                )
-
-            ref = config.repository_ref or "main"
-            self.logger.info(f"Fetching repository file {path} from {repository}@{ref}")
+            ref = config.repository_ref
+            self.logger.info(
+                f"Fetching repository file {config.repository_path} "
+                f"from {config.repository}@{ref}"
+            )
             return self._fetch_repository_file(
-                repository=repository,
-                path=path,
+                repository=config.repository,
+                path=config.repository_path,
                 ref=ref,
                 timeout=config.timeout,
             )
@@ -335,7 +328,7 @@ class GitHubProvider(BaseProvider[GitHubProviderConfig]):
         """Repository and asset pattern affect cache."""
         fields: dict[str, Any] = {
             "repository": config.repository,
-            "mode": getattr(config, "mode", "release"),
+            "mode": config.mode,
         }
 
         if fields["mode"] == "release":

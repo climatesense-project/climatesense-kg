@@ -13,9 +13,6 @@ class HttpProvider(BaseProvider[HttpProviderConfig]):
 
     def fetch(self, config: HttpProviderConfig) -> bytes:
         url = config.url
-        if not url:
-            raise ValueError("HttpProvider requires 'url' in configuration")
-
         timeout = max(int(config.timeout), 1)
 
         self.logger.info("Downloading data from %s", url)

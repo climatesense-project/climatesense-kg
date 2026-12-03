@@ -20,7 +20,7 @@ class GitHubProviderConfig:
     """GitHub release-asset or repository-file configuration."""
 
     provider_type: Literal["github"]
-    repository: str = ""
+    repository: str
     asset_pattern: str = "*.json"
     tag_pattern: str = ""
     extract_file: str | None = None
@@ -34,6 +34,14 @@ class GitHubProviderConfig:
     timeout: int = 30
 
     def __post_init__(self) -> None:
+        if not self.repository:
+            raise ValueError("GitHub provider config requires 'repository'")
+        if self.mode == "repository" and not self.repository_path:
+            raise ValueError(
+                "GitHub provider config in repository mode requires 'repository_path'"
+            )
+        if not self.repository_ref:
+            raise ValueError("GitHub provider config requires 'repository_ref'")
         if self.download_spool_threshold_bytes <= 0:
             raise ValueError(
                 "GitHub download spool threshold must be greater than zero"
@@ -45,8 +53,8 @@ class GraphQLProviderConfig:
     """Paginated GraphQL provider configuration."""
 
     provider_type: Literal["graphql"]
-    endpoint: str = ""
-    query: str = ""
+    endpoint: str
+    query: str
     variables: dict[str, Any] = field(default_factory=dict[str, Any])
     batch_size: int = 100
     max_retries: int = 3
@@ -55,6 +63,10 @@ class GraphQLProviderConfig:
     timeout: int = 30
 
     def __post_init__(self) -> None:
+        if not self.endpoint:
+            raise ValueError("GraphQL provider config requires 'endpoint'")
+        if not self.query:
+            raise ValueError("GraphQL provider config requires 'query'")
         if self.batch_size <= 0:
             raise ValueError("GraphQL provider batch_size must be greater than zero")
         if self.max_retries <= 0:
@@ -66,10 +78,14 @@ class XWikiProviderConfig:
     """XWiki fact-check API provider configuration."""
 
     provider_type: Literal["xwiki"]
-    base_url: str = ""
+    base_url: str
     tags: list[str] = field(default_factory=list[str])
     rate_limit_delay: float = 1.0
     timeout: int = 30
+
+    def __post_init__(self) -> None:
+        if not self.base_url:
+            raise ValueError("XWiki provider config requires 'base_url'")
 
 
 @dataclass
@@ -77,8 +93,12 @@ class HttpProviderConfig:
     """Static HTTP download provider configuration."""
 
     provider_type: Literal["http"]
-    url: str = ""
+    url: str
     timeout: int = 30
+
+    def __post_init__(self) -> None:
+        if not self.url:
+            raise ValueError("HTTP provider config requires 'url'")
 
 
 ProviderConfig = (
@@ -104,9 +124,18 @@ class DataSourceConfig:
         "desmog",
         "climate-fever",
     ]
+    provider: ProviderConfig
     enabled: bool = True
-    provider: ProviderConfig | None = None
     cache_ttl_hours: float | None = None
+
+    def __post_init__(self) -> None:
+        if (
+            not self.name
+            or "/" in self.name
+            or "\\" in self.name
+            or self.name in (".", "..")
+        ):
+            raise ValueError(f"Invalid data source name: {self.name!r}")
 
 
 @dataclass

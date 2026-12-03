@@ -21,20 +21,11 @@ class GraphQLProvider(BaseProvider[GraphQLProviderConfig]):
     def fetch(self, config: GraphQLProviderConfig) -> bytes:
         """Fetch data from GraphQL endpoint.
 
-        Args:
-            config: Must contain 'endpoint', 'query', optionally 'variables', 'batch_size', etc.
-
         Returns:
             All fetched data as JSON bytes
         """
         endpoint = config.endpoint
-        if not endpoint:
-            raise ValueError("GraphQLProvider requires 'endpoint' in config")
-
         query = config.query
-        if not query:
-            raise ValueError("GraphQLProvider requires 'query' in config")
-
         variables = config.variables
         batch_size = config.batch_size
         rate_limit_delay = config.rate_limit_delay

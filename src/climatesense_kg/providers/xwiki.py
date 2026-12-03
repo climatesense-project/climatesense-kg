@@ -37,9 +37,6 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
     def fetch(self, config: XWikiProviderConfig) -> bytes:
         """Fetch data from REST API.
 
-        Args:
-            config: Must contain 'base_url' and 'tags', optionally other params
-
         Returns:
             All fetched data as JSON bytes
         """
