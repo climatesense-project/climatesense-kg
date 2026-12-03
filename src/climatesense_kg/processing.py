@@ -9,6 +9,8 @@ import hashlib
 import json
 from typing import Any
 
+import requests
+
 
 def stable_hash(value: Any) -> str:
     """Hash a JSON-compatible semantic value deterministically."""
@@ -70,6 +72,29 @@ class ProcessingResult:
     @classmethod
     def permanent_failure(cls, payload: dict[str, Any]) -> ProcessingResult:
         return cls(ResultStatus.PERMANENT_FAILURE, payload)
+
+    @classmethod
+    def from_exception(cls, exc: Exception) -> ProcessingResult:
+        """Classify one raised exception as a permanent or retryable failure.
+
+        An HTTP 413 response means the service rejected the input size, so
+        retrying the same input cannot succeed. Every other exception stays
+        retryable.
+        """
+        too_large = (
+            isinstance(exc, requests.HTTPError)
+            and exc.response is not None
+            and exc.response.status_code == 413
+        )
+        if too_large:
+            return cls.permanent_failure(
+                {
+                    "error_type": "request_too_large",
+                    "error": str(exc),
+                    "status_code": 413,
+                }
+            )
+        return cls.retryable({"error_type": "stage_error", "error": str(exc)})
 
 
 @dataclass

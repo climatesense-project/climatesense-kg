@@ -15,8 +15,6 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
-import requests
-
 from ..domain import CanonicalClaimReview
 from ..processing import ProcessingResult, stable_hash
 
@@ -183,11 +181,9 @@ class Enricher:
 
         Returns:
             One ``ProcessingResult`` per item, in the same order. An
-            exception from ``compute_item`` is logged and returned as a
-            retryable result, so one failing item never discards the others.
-            An HTTP 413 response is stored as a permanent failure instead:
-            the service rejected the input size, so retrying the same
-            input cannot succeed.
+            exception from ``compute_item`` is logged and classified
+            through ``ProcessingResult.from_exception``, so one failing
+            item never discards the others.
         """
         results: list[ProcessingResult] = []
         for item in items:
@@ -197,27 +193,7 @@ class Enricher:
                 self.logger.error(
                     "Enricher %s failed for %s: %s", self.name, item.uri, exc
                 )
-                too_large = (
-                    isinstance(exc, requests.HTTPError)
-                    and exc.response is not None
-                    and exc.response.status_code == 413
-                )
-                if too_large:
-                    results.append(
-                        ProcessingResult.permanent_failure(
-                            {
-                                "error_type": "request_too_large",
-                                "error": str(exc),
-                                "status_code": 413,
-                            }
-                        )
-                    )
-                else:
-                    results.append(
-                        ProcessingResult.retryable(
-                            {"error_type": "stage_error", "error": str(exc)}
-                        )
-                    )
+                results.append(ProcessingResult.from_exception(exc))
         return results
 
     def is_available(self) -> bool:
