@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import json
-import random
 import re
 import time
 from typing import Any
@@ -32,8 +31,6 @@ class SparqlEntityPropertyEnricher(Enricher):
     """Persist selected properties once for each entity URI from one endpoint."""
 
     entity_batch_size = 50
-    _MIN_RETRY_DELAY_SECONDS = 1.0
-    _MAX_RETRY_DELAY_SECONDS = 30.0
     _FORBIDDEN_IRI_CHARACTERS = re.compile(r'[\x00-\x20<>"{}|^`\\]')
     _INVALID_PERCENT_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
@@ -49,7 +46,6 @@ class SparqlEntityPropertyEnricher(Enricher):
         availability_probe_property: str,
         timeout: int = 20,
         rate_limit_delay: float = 0.1,
-        max_retries: int = 4,
     ) -> None:
         if not entity_sources:
             raise ValueError("SPARQL property enricher requires entity sources")
@@ -75,7 +71,6 @@ class SparqlEntityPropertyEnricher(Enricher):
         )
         self.timeout = timeout
         self.rate_limit_delay = rate_limit_delay
-        self.max_retries = max_retries
         self.headers = {
             "Accept": "application/sparql-results+json",
             "User-Agent": USER_AGENT,
@@ -108,7 +103,59 @@ class SparqlEntityPropertyEnricher(Enricher):
         self,
         subjects: list[EnrichmentSubject],
     ) -> list[ProcessingResult]:
-        return self._fetch_entity_property_batch([subject.key for subject in subjects])
+        entity_uris = [subject.key for subject in subjects]
+        invalid = [
+            entity_uri
+            for entity_uri in entity_uris
+            if self._validate_absolute_uri(entity_uri) is None
+        ]
+        if invalid:
+            # The same URIs revalidate identically on every retry, so the
+            # query can never succeed; store the rejection as permanent.
+            self.logger.warning(
+                "SPARQL property query rejected %d entities, first invalid: %s",
+                len(entity_uris),
+                invalid[0],
+            )
+            return [
+                ProcessingResult.permanent_failure(
+                    {
+                        "error_type": "invalid_entity_uri",
+                        "error": f"Invalid entity URI: {invalid[0]}",
+                    }
+                )
+                for _entity_uri in entity_uris
+            ]
+        return self._query_entity_properties(entity_uris)
+
+    def _query_entity_properties(
+        self, entity_uris: list[str]
+    ) -> list[ProcessingResult]:
+        try:
+            response = requests.get(
+                self.endpoint,
+                params={"query": self._build_query(entity_uris)},
+                headers=self.headers,
+                timeout=self.timeout,
+            )
+            response.raise_for_status()
+            bindings = response.json().get("results", {}).get("bindings", [])
+            parsed = self._parse_bindings_by_entity(bindings)
+        except (requests.RequestException, json.JSONDecodeError, ValueError) as exc:
+            self.logger.error(
+                "SPARQL property query failed for %d entities: %s",
+                len(entity_uris),
+                exc,
+            )
+            failure = ProcessingResult.from_exception(exc)
+            return [failure for _entity_uri in entity_uris]
+        time.sleep(self.rate_limit_delay)
+        return [
+            ProcessingResult.success(
+                {"properties": parsed.get(entity_uri, {})},
+            )
+            for entity_uri in entity_uris
+        ]
 
     def apply_item(  # ty: ignore[invalid-method-override]
         self, entity: EntityMention, payload: dict[str, Any]
@@ -117,59 +164,6 @@ class SparqlEntityPropertyEnricher(Enricher):
         if not isinstance(raw_properties, dict):
             return
         self._merge_properties(entity, self._deserialize_properties(raw_properties))
-
-    def _fetch_entity_property_batch(
-        self, entity_uris: list[str]
-    ) -> list[ProcessingResult]:
-        last_exception: Exception | None = None
-        for attempt in range(self.max_retries + 1):
-            try:
-                response = requests.get(
-                    self.endpoint,
-                    params={"query": self._build_query(entity_uris)},
-                    headers=self.headers,
-                    timeout=self.timeout,
-                )
-                response.raise_for_status()
-                bindings = response.json().get("results", {}).get("bindings", [])
-                parsed = self._parse_bindings_by_entity(bindings)
-                time.sleep(self.rate_limit_delay)
-                return [
-                    ProcessingResult.success(
-                        {"properties": parsed.get(entity_uri, {})},
-                    )
-                    for entity_uri in entity_uris
-                ]
-            except (requests.RequestException, json.JSONDecodeError, ValueError) as exc:
-                last_exception = exc
-                if attempt < self.max_retries:
-                    time.sleep(
-                        self._retry_delay(attempt, getattr(exc, "response", None))
-                    )
-        return [
-            ProcessingResult.retryable(
-                {
-                    "error_type": "property_query_error",
-                    "entity_uri": entity_uri,
-                    "error": str(last_exception or "Unknown property query error"),
-                },
-            )
-            for entity_uri in entity_uris
-        ]
-
-    def _retry_delay(self, attempt: int, response: requests.Response | None) -> float:
-        delay = (
-            min(2**attempt, self._MAX_RETRY_DELAY_SECONDS) * random.uniform(0.8, 1.2)  # noqa: S311 # nosec B311
-        )
-        if response is not None:
-            try:
-                delay = float(response.headers.get("Retry-After", ""))
-            except ValueError:
-                pass
-        return max(
-            self._MIN_RETRY_DELAY_SECONDS,
-            min(delay, self._MAX_RETRY_DELAY_SECONDS),
-        )
 
     def _collect_all_entity_references(
         self, items: list[CanonicalClaimReview]

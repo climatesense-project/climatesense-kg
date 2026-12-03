@@ -20,7 +20,6 @@ def _property_enricher(
     *,
     properties: list[str],
     rate_limit_delay: float = 0.1,
-    max_retries: int = 4,
 ) -> SparqlEntityPropertyEnricher:
     return SparqlEntityPropertyEnricher(
         name="dbpedia_entity_properties",
@@ -31,7 +30,6 @@ def _property_enricher(
         availability_probe_property="http://www.w3.org/2003/01/geo/wgs84_pos#lat",
         properties=properties,
         rate_limit_delay=rate_limit_delay,
-        max_retries=max_retries,
     )
 
 
@@ -148,59 +146,57 @@ def test_property_enricher_ignores_entities_from_other_sources(make_review) -> N
     assert subjects == []
 
 
-def test_property_query_retry_honors_retry_after_header(make_review) -> None:
+def test_property_query_rejects_an_invalid_entity_uri_permanently_without_a_request(
+    make_review,
+) -> None:
+    property_uri = "http://example.test/property"
+    enricher = _property_enricher(properties=[property_uri], rate_limit_delay=0)
+    subjects = _property_subjects(
+        make_review, enricher, "htp://dbpedia.org/resource/Climate_change"
+    )
+
+    with patch("requests.get", return_value=Mock()) as request:
+        results = enricher.compute_batch(subjects)
+
+    request.assert_not_called()
+    assert [result.permanent for result in results] == [True]
+    assert results[0].payload["error_type"] == "invalid_entity_uri"
+    assert "htp://dbpedia.org/resource/Climate_change" in results[0].payload["error"]
+
+
+def test_property_query_classifies_request_too_large_as_permanent(make_review) -> None:
     property_uri = "http://example.test/property"
     entity_uri = "http://dbpedia.org/resource/Climate_change"
     enricher = _property_enricher(properties=[property_uri], rate_limit_delay=0)
-    unavailable = Mock(status_code=503, headers={"Retry-After": "7"})
-    unavailable.raise_for_status.side_effect = requests.HTTPError(
-        "503 Server Error", response=unavailable
+    too_large = Mock(status_code=413, headers={})
+    too_large.raise_for_status.side_effect = requests.HTTPError(
+        "413 Payload Too Large", response=too_large
     )
-    available = Mock(status_code=200)
-    available.raise_for_status.return_value = None
-    available.json.return_value = {"results": {"bindings": []}}
-    sleeps: list[float] = []
-    with (
-        patch("requests.get", side_effect=[unavailable, available]),
-        patch(
-            "climatesense_kg.enrichers.sparql_property_enricher.time.sleep",
-            side_effect=sleeps.append,
-        ),
-    ):
+    with patch("requests.get", return_value=too_large) as request:
         results = enricher.compute_batch(
             _property_subjects(make_review, enricher, entity_uri)
         )
 
-    assert sleeps[0] == 7.0
-    assert [result.status for result in results] == [ResultStatus.SUCCESS]
+    request.assert_called_once()
+    assert [result.permanent for result in results] == [True]
+    assert results[0].payload["error_type"] == "request_too_large"
+    assert results[0].payload["status_code"] == 413
 
 
-def test_property_query_failures_stay_retryable_with_bounded_delays(
-    make_review,
-) -> None:
+def test_property_query_makes_one_attempt_and_stays_retryable(make_review) -> None:
     property_uri = "http://example.test/property"
     entity_uri = "http://dbpedia.org/resource/Climate_change"
-    enricher = _property_enricher(
-        properties=[property_uri], rate_limit_delay=0, max_retries=3
-    )
+    enricher = _property_enricher(properties=[property_uri], rate_limit_delay=0)
     unavailable = Mock(status_code=503, headers={})
     unavailable.raise_for_status.side_effect = requests.HTTPError(
         "503 Server Error", response=unavailable
     )
-    sleeps: list[float] = []
-    with (
-        patch("requests.get", return_value=unavailable),
-        patch(
-            "climatesense_kg.enrichers.sparql_property_enricher.time.sleep",
-            side_effect=sleeps.append,
-        ),
-    ):
+    with patch("requests.get", return_value=unavailable) as request:
         results = enricher.compute_batch(
             _property_subjects(make_review, enricher, entity_uri)
         )
 
-    assert len(sleeps) == 3
-    assert all(1.0 <= delay <= 30.0 for delay in sleeps)
+    request.assert_called_once()
     assert [result.status for result in results] == [ResultStatus.RETRYABLE_FAILURE]
-    assert results[0].payload["error_type"] == "property_query_error"
+    assert results[0].payload["error_type"] == "stage_error"
     assert "503" in results[0].payload["error"]

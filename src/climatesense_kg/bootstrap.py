@@ -161,7 +161,6 @@ def _build_enrichers(config: PipelineConfig) -> list[Enricher]:
                 availability_probe_property=DBPEDIA_PROBE_PROPERTY,
                 timeout=properties.timeout,
                 rate_limit_delay=properties.rate_limit_delay,
-                max_retries=properties.max_retries,
             )
         )
     if enrichment.opentapioca.enabled:
@@ -201,7 +200,6 @@ def _build_enrichers(config: PipelineConfig) -> list[Enricher]:
                 availability_probe_property=WIKIDATA_PROBE_PROPERTY,
                 timeout=wikidata_properties.timeout,
                 rate_limit_delay=wikidata_properties.rate_limit_delay,
-                max_retries=wikidata_properties.max_retries,
             )
         )
     if enrichment.cimple.enabled:
