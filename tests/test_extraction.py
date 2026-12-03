@@ -10,8 +10,11 @@ from climatesense_kg import USER_AGENT
 from climatesense_kg.extraction import (
     DocumentExtractionService,
     ExtractionErrorType,
+    ExtractionFailure,
+    ExtractionSuccess,
     FailureCategory,
     RetryPolicy,
+    StoredExtraction,
     TextExtractionResult,
     _document_headers_for_url,
     fetch_and_extract_text,
@@ -39,7 +42,6 @@ def test_forbidden_response_is_deferred_as_access_blocked() -> None:
             error_type=ExtractionErrorType.HTTP_ERROR,
             http_status=403,
         ),
-        {"http_status": 403},
     )
 
     assert result.status is ResultStatus.RETRYABLE_FAILURE
@@ -54,7 +56,6 @@ def test_dead_link_is_a_permanent_failure() -> None:
             error_type=ExtractionErrorType.HTTP_ERROR,
             http_status=404,
         ),
-        {"http_status": 404},
     )
 
     assert result.status is ResultStatus.PERMANENT_FAILURE
@@ -70,7 +71,6 @@ def test_server_retry_time_takes_precedence_over_local_cooldown() -> None:
             http_status=429,
             retry_at=retry_at,
         ),
-        {"http_status": 429},
     )
 
     assert result.retry_at == retry_at
@@ -86,8 +86,7 @@ def test_classification_and_retryability_come_from_one_table(
     touches: these assertions all derive from it.
     """
     result = _service()._classify_failure(
-        TextExtractionResult(False, error_type=error_type),
-        {},
+        TextExtractionResult(False, error_type=error_type)
     )
 
     if error_type is ExtractionErrorType.HTTP_ERROR:
@@ -139,6 +138,125 @@ class TestExtractionErrorType:
         ]
         for error_type in non_retryable:
             assert error_type.is_retryable is False
+
+
+def _legacy_success_row() -> dict[str, object]:
+    """Column values exactly as the deployed extraction store writes them."""
+    return {
+        "document_key": "doc-1",
+        "requested_url": "https://example.com/article",
+        "extractor_version": "1",
+        "input_hash": "legacy-input-hash",
+        "config_hash": "legacy-config-hash",
+        "status": "success",
+        "retry_at": None,
+        "final_url": "https://example.com/final",
+        "canonical_url": "https://example.com/canonical",
+        "content": "body text from the archive",
+        "normalized_text_hash": "legacy-hash",
+        "word_count": 5,
+        "failure_category": None,
+        "http_status": None,
+        "error_type": None,
+        "error_message": None,
+        "request_attempted": True,
+    }
+
+
+def _legacy_failure_row() -> dict[str, object]:
+    """Column values of a fetched HTTP 429 row, as the deployed store writes them."""
+    retry_at = datetime(2026, 12, 1, tzinfo=UTC)
+    return {
+        "document_key": "doc-2",
+        "requested_url": "https://throttled.example/article",
+        "extractor_version": "1",
+        "input_hash": "legacy-input-hash",
+        "config_hash": "legacy-config-hash",
+        "status": "retryable_failure",
+        "retry_at": retry_at,
+        "final_url": None,
+        "canonical_url": None,
+        "content": None,
+        "normalized_text_hash": None,
+        "word_count": 0,
+        "failure_category": "transient",
+        "http_status": 429,
+        "error_type": "http",
+        "error_message": "HTTP 429: too many requests",
+        "request_attempted": True,
+    }
+
+
+def test_legacy_success_row_loads_through_the_typed_boundary() -> None:
+    """A row written by the deployed cache loads unchanged and typed."""
+    row = _legacy_success_row()
+
+    stored = StoredExtraction.from_row(row)
+
+    assert stored.version == "1"
+    assert stored.result.succeeded
+    # The payload keeps the deployed key set exactly:
+    assert stored.result.payload == {
+        "content": "body text from the archive",
+        "final_url": "https://example.com/final",
+        "canonical_url": "https://example.com/canonical",
+        "normalized_text_hash": "legacy-hash",
+        "word_count": 5,
+    }
+    success = ExtractionSuccess.from_payload(stored.result.payload)
+    assert success.content == "body text from the archive"
+    assert success.final_url == "https://example.com/final"
+    assert success.canonical_url == "https://example.com/canonical"
+    assert success.request_attempted is True
+
+
+def test_legacy_failure_row_loads_through_the_typed_boundary() -> None:
+    """A failed row written by the deployed cache loads unchanged and typed."""
+    row = _legacy_failure_row()
+
+    stored = StoredExtraction.from_row(row)
+
+    assert stored.result.status is ResultStatus.RETRYABLE_FAILURE
+    # The payload keeps the deployed key set exactly:
+    assert stored.result.payload == {
+        "failure_category": "transient",
+        "http_status": 429,
+        "error_type": "http",
+        "error_message": "HTTP 429: too many requests",
+        "request_attempted": True,
+    }
+    # The typed read behind the 429 host-cooldown trigger:
+    failure = ExtractionFailure.from_payload(stored.result.payload)
+    assert failure.http_status == 429
+    assert failure.failure_category is FailureCategory.TRANSIENT
+    assert stored.result.retry_at == datetime(2026, 12, 1, tzinfo=UTC)
+
+
+def test_typed_payloads_round_trip_the_deployed_format() -> None:
+    success = ExtractionSuccess(
+        content="body",
+        final_url="https://example.com/f",
+        canonical_url=None,
+        normalized_text_hash="hash",
+        word_count=1,
+    )
+    failure = ExtractionFailure(
+        failure_category=FailureCategory.ACCESS_BLOCKED,
+        http_status=403,
+        error_type="http",
+        error_message="forbidden",
+        request_attempted=True,
+    )
+
+    assert ExtractionSuccess.from_payload(success.to_payload()) == success
+    assert ExtractionFailure.from_payload(failure.to_payload()) == failure
+    assert failure.to_payload() == {
+        "failure_category": "access_blocked",
+        "http_status": 403,
+        "error_type": "http",
+        "error_message": "forbidden",
+        "request_attempted": True,
+    }
 
 
 class TestFetchAndExtractText:

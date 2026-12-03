@@ -14,7 +14,7 @@ from psycopg_pool import ConnectionPool
 from .domain import CanonicalClaimReview
 from .enrichers import Enricher
 from .enrichers.base import EnrichmentSubject
-from .processing import ProcessingResult, ResultStatus, StageSummary
+from .processing import ProcessingError, ProcessingResult, ResultStatus, StageSummary
 from .projection import ReviewProjectionReader
 from .utils.progress import ProgressLogger
 
@@ -329,7 +329,9 @@ class EnrichmentService:
             logger.error("Enricher %s work unit failed: %s", enricher.name, exc)
             return [
                 ProcessingResult.retryable(
-                    {"error_type": "stage_error", "error": str(exc)}
+                    ProcessingError(
+                        error_type="stage_error", error=str(exc)
+                    ).to_payload()
                 )
                 for _subject in subjects
             ]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict, deque
+from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -31,13 +32,14 @@ from .utils.http_fetch import (
     fetch_public_url,
 )
 from .utils.progress import ProgressLogger
-from .utils.text_processing import (
-    normalize_analysis_text,
-    redact_url_credentials,
-    sanitize_url,
-)
+from .utils.text_processing import normalize_analysis_text, sanitize_url
 
 logger = logging.getLogger(__name__)
+
+# Extraction results depend only on the document URL: there is no semantic
+# configuration to hash, so every stored row carries the hash of the empty
+# config.
+_NO_CONFIG_HASH = stable_hash({})
 
 _DEFAULT_DOCUMENT_HEADERS = {
     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
@@ -419,11 +421,127 @@ class DocumentTarget:
 
 
 @dataclass(frozen=True)
+class ExtractionSuccess:
+    """The payload of a successful extraction, and its stored-row view.
+
+    ``to_payload`` emits the deployed cache keys exactly; the fields
+    without a payload key (the failure columns) only carry values when the
+    record images a stored row, and stay empty on freshly computed results.
+    """
+
+    content: str | None
+    final_url: str | None
+    canonical_url: str | None
+    normalized_text_hash: str | None = None
+    word_count: int | None = None
+    failure_category: FailureCategory | None = None
+    http_status: int | None = None
+    error_type: str | None = None
+    error_message: str | None = None
+    request_attempted: bool = True
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "content": self.content,
+            "final_url": self.final_url,
+            "canonical_url": self.canonical_url,
+            "normalized_text_hash": self.normalized_text_hash,
+            "word_count": self.word_count,
+        }
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> ExtractionSuccess:
+        return cls(
+            content=payload["content"],
+            final_url=payload["final_url"],
+            canonical_url=payload["canonical_url"],
+            normalized_text_hash=payload["normalized_text_hash"],
+            word_count=payload["word_count"],
+        )
+
+
+@dataclass(frozen=True)
+class ExtractionFailure:
+    """The payload of a failed extraction, and its stored-row view.
+
+    The content columns stay empty because a failure stores no document;
+    ``to_payload`` emits the deployed cache keys exactly.
+    """
+
+    failure_category: FailureCategory | None
+    http_status: int | None
+    error_type: str | None
+    error_message: str | None
+    request_attempted: bool
+    content: str | None = None
+    final_url: str | None = None
+    canonical_url: str | None = None
+    normalized_text_hash: str | None = None
+    word_count: int | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "failure_category": (
+                self.failure_category.value if self.failure_category else None
+            ),
+            "http_status": self.http_status,
+            "error_type": self.error_type,
+            "error_message": self.error_message,
+            "request_attempted": self.request_attempted,
+        }
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any]) -> ExtractionFailure:
+        return cls(
+            failure_category=FailureCategory(payload["failure_category"]),
+            http_status=payload["http_status"],
+            error_type=payload["error_type"],
+            error_message=payload["error_message"],
+            request_attempted=payload["request_attempted"],
+        )
+
+
+@dataclass(frozen=True)
 class StoredExtraction:
     version: str
     input_hash: str
     config_hash: str
     result: ProcessingResult
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> StoredExtraction:
+        """Rebuild one cached result from a document_extractions row.
+
+        The row shape is the deployed storage format; legacy rows load
+        unchanged.
+        """
+        status = ResultStatus(row["status"])
+        if status is ResultStatus.SUCCESS:
+            payload = ExtractionSuccess(
+                content=row["content"],
+                final_url=row["final_url"],
+                canonical_url=row["canonical_url"],
+                normalized_text_hash=row["normalized_text_hash"],
+                word_count=row["word_count"],
+            ).to_payload()
+        else:
+            payload = ExtractionFailure(
+                failure_category=(
+                    FailureCategory(row["failure_category"])
+                    if row["failure_category"] is not None
+                    else None
+                ),
+                http_status=row["http_status"],
+                error_type=row["error_type"],
+                error_message=row["error_message"],
+                request_attempted=row["request_attempted"],
+            ).to_payload()
+        return cls(
+            version=row["extractor_version"],
+            input_hash=row["input_hash"],
+            config_hash=row["config_hash"],
+            result=ProcessingResult(status, payload, row["retry_at"]),
+        )
 
 
 @dataclass
@@ -468,7 +586,6 @@ class DocumentExtractionService:
         self.max_retries = max_retries
         self.retry_policy = retry_policy or RetryPolicy()
         self.progress_interval_seconds = progress_interval_seconds
-        self.input_config_hash = stable_hash({})
         self._host_cooldowns: dict[str, _HostCooldown] = {}
 
     def run(self, *, offline: bool = False, ignore_cache: bool = False) -> StageSummary:
@@ -626,39 +743,13 @@ class DocumentExtractionService:
                     (keys,),
                 )
                 rows = cursor.fetchall()
-        loaded: dict[str, StoredExtraction] = {}
-        for row in rows:
-            status = ResultStatus(row["status"])
-            payload = (
-                {
-                    "content": row["content"],
-                    "final_url": row["final_url"],
-                    "canonical_url": row["canonical_url"],
-                    "normalized_text_hash": row["normalized_text_hash"],
-                    "word_count": row["word_count"],
-                }
-                if status is ResultStatus.SUCCESS
-                else {
-                    "failure_category": row["failure_category"],
-                    "http_status": row["http_status"],
-                    "error_type": row["error_type"],
-                    "error_message": row["error_message"],
-                    "request_attempted": row["request_attempted"],
-                }
-            )
-            loaded[row["document_key"]] = StoredExtraction(
-                version=row["extractor_version"],
-                input_hash=row["input_hash"],
-                config_hash=row["config_hash"],
-                result=ProcessingResult(status, payload, row["retry_at"]),
-            )
-        return loaded
+        return {row["document_key"]: StoredExtraction.from_row(row) for row in rows}
 
     def _is_current(self, stored: StoredExtraction, input_hash: str) -> bool:
         return (
             stored.version == self.version
             and stored.input_hash == input_hash
-            and stored.config_hash == self.input_config_hash
+            and stored.config_hash == _NO_CONFIG_HASH
         )
 
     def _store(
@@ -669,30 +760,31 @@ class DocumentExtractionService:
             return
         rows: list[tuple[Any, ...]] = []
         for target, result in computed:
-            payload = result.payload
-            content = payload.get("content") if result.succeeded else None
-            fingerprint = fingerprint_text(
-                content if isinstance(content, str) else None
+            record: ExtractionSuccess | ExtractionFailure = (
+                ExtractionSuccess.from_payload(result.payload)
+                if result.succeeded
+                else ExtractionFailure.from_payload(result.payload)
             )
+            fingerprint = fingerprint_text(record.content)
             rows.append(
                 (
                     target.key,
                     target.url,
-                    payload.get("final_url") if result.succeeded else None,
-                    payload.get("canonical_url") if result.succeeded else None,
-                    content,
+                    record.final_url,
+                    record.canonical_url,
+                    record.content,
                     fingerprint.normalized_text_hash,
                     fingerprint.word_count,
                     self.version,
                     stable_hash({"url": target.key}),
-                    self.input_config_hash,
+                    _NO_CONFIG_HASH,
                     result.status.value,
                     result.retry_at,
-                    payload.get("failure_category"),
-                    payload.get("http_status"),
-                    payload.get("error_type"),
-                    payload.get("error_message"),
-                    bool(payload.get("request_attempted", result.succeeded)),
+                    record.failure_category.value if record.failure_category else None,
+                    record.http_status,
+                    record.error_type,
+                    record.error_message,
+                    record.request_attempted,
                 )
             )
         with self.pool.connection() as connection:
@@ -746,9 +838,8 @@ class DocumentExtractionService:
         def defer_host(host: str) -> None:
             cooldown = self._host_cooldowns[host]
             while by_host[host]:
-                index, target = by_host[host].popleft()
+                index, _target = by_host[host].popleft()
                 results[index] = self._cooldown_result(
-                    target,
                     host=host,
                     retry_at=cooldown.retry_at,
                 )
@@ -774,7 +865,11 @@ class DocumentExtractionService:
                     index, host = futures.pop(future)
                     result = future.result()
                     results[index] = result
-                    if result.payload.get("http_status") == 429:
+                    if (
+                        not result.succeeded
+                        and ExtractionFailure.from_payload(result.payload).http_status
+                        == 429
+                    ):
                         retry_at = result.retry_at or self.retry_policy.next_retry(
                             FailureCategory.TRANSIENT
                         )
@@ -798,21 +893,13 @@ class DocumentExtractionService:
         fetched = self._fetch(target.url)
         if fetched.success:
             return ProcessingResult.success(
-                {
-                    "content": fetched.content,
-                    "final_url": fetched.final_url,
-                    "canonical_url": fetched.canonical_url,
-                }
+                ExtractionSuccess(
+                    content=fetched.content,
+                    final_url=fetched.final_url,
+                    canonical_url=fetched.canonical_url,
+                ).to_payload()
             )
-        payload: dict[str, Any] = {
-            "url": redact_url_credentials(target.url),
-            "error_type": fetched.error_type.value if fetched.error_type else "unknown",
-            "error_message": fetched.error_message,
-            "request_attempted": True,
-        }
-        if fetched.http_status is not None:
-            payload["http_status"] = fetched.http_status
-        return self._classify_failure(fetched, payload)
+        return self._classify_failure(fetched)
 
     def _fetch(self, url: str) -> TextExtractionResult:
         result = TextExtractionResult(False, error_message="No attempt made")
@@ -825,65 +912,52 @@ class DocumentExtractionService:
         time.sleep(self.rate_limit_delay)
         return result
 
-    def _classify_failure(
-        self,
-        result: TextExtractionResult,
-        payload: dict[str, Any],
-    ) -> ProcessingResult:
+    def _classify_failure(self, result: TextExtractionResult) -> ProcessingResult:
         error_type = result.error_type or ExtractionErrorType.UNKNOWN
         if error_type is ExtractionErrorType.HTTP_ERROR:
             status = result.http_status
             if status in {401, 403}:
-                return self._retryable(payload, FailureCategory.ACCESS_BLOCKED)
-            if status in {404, 410} or (
+                category = FailureCategory.ACCESS_BLOCKED
+            elif status in {404, 410} or (
                 status is not None
                 and 400 <= status < 500
                 and status not in {408, 425, 429}
             ):
-                payload["failure_category"] = FailureCategory.PERMANENT.value
-                return ProcessingResult.permanent_failure(payload)
-            return self._retryable(
-                payload,
-                FailureCategory.TRANSIENT,
-                retry_at=result.retry_at,
-            )
-        category = error_type.failure_category
+                category = FailureCategory.PERMANENT
+            else:
+                category = FailureCategory.TRANSIENT
+        else:
+            category = error_type.failure_category
+        failure = ExtractionFailure(
+            failure_category=category,
+            http_status=result.http_status,
+            error_type=error_type.value,
+            error_message=result.error_message,
+            request_attempted=True,
+        )
         if category is FailureCategory.PERMANENT:
-            payload["failure_category"] = category.value
-            return ProcessingResult.permanent_failure(payload)
-        return self._retryable(payload, category, retry_at=result.retry_at)
-
-    def _retryable(
-        self,
-        payload: dict[str, Any],
-        category: FailureCategory,
-        *,
-        retry_at: datetime | None = None,
-    ) -> ProcessingResult:
-        payload["failure_category"] = category.value
+            return ProcessingResult.permanent_failure(failure.to_payload())
         return ProcessingResult.retryable(
-            payload,
-            retry_at=self.retry_policy.next_retry(category, retry_at),
+            failure.to_payload(),
+            retry_at=self.retry_policy.next_retry(category, result.retry_at),
         )
 
     @staticmethod
     def _cooldown_result(
-        target: DocumentTarget,
         *,
         host: str,
         retry_at: datetime,
     ) -> ProcessingResult:
         return ProcessingResult.retryable(
-            {
-                "url": redact_url_credentials(target.url),
-                "error_type": "host_cooldown",
-                "error_message": (
+            ExtractionFailure(
+                failure_category=FailureCategory.TRANSIENT,
+                http_status=429,
+                error_type="host_cooldown",
+                error_message=(
                     f"Request deferred because {host} returned HTTP 429 earlier "
                     "in this extraction run"
                 ),
-                "failure_category": FailureCategory.TRANSIENT.value,
-                "http_status": 429,
-                "request_attempted": False,
-            },
+                request_attempted=False,
+            ).to_payload(),
             retry_at=retry_at,
         )

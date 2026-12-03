@@ -32,6 +32,26 @@ class ResultStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class ProcessingError:
+    """The error payload stored with a failed result.
+
+    ``to_payload`` emits the deployed JSONB format: ``error_type`` and
+    ``error`` always, ``status_code`` only when the server answered the
+    request with one.
+    """
+
+    error_type: str
+    error: str
+    status_code: int | None = None
+
+    def to_payload(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {"error_type": self.error_type, "error": self.error}
+        if self.status_code is not None:
+            payload["status_code"] = self.status_code
+        return payload
+
+
+@dataclass(frozen=True)
 class ProcessingResult:
     """One successful or failed external computation."""
 
@@ -88,13 +108,15 @@ class ProcessingResult:
         )
         if too_large:
             return cls.permanent_failure(
-                {
-                    "error_type": "request_too_large",
-                    "error": str(exc),
-                    "status_code": 413,
-                }
+                ProcessingError(
+                    error_type="request_too_large",
+                    error=str(exc),
+                    status_code=413,
+                ).to_payload()
             )
-        return cls.retryable({"error_type": "stage_error", "error": str(exc)})
+        return cls.retryable(
+            ProcessingError(error_type="stage_error", error=str(exc)).to_payload()
+        )
 
 
 @dataclass
