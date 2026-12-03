@@ -90,8 +90,6 @@ def test_classification_and_retryability_come_from_one_table(
     )
 
     if error_type is ExtractionErrorType.HTTP_ERROR:
-        # Its category follows the response status; without one it retries
-        # as transient.
         assert result.status is ResultStatus.RETRYABLE_FAILURE
         assert result.payload["failure_category"] == FailureCategory.TRANSIENT.value
         return
@@ -110,10 +108,7 @@ def test_classification_and_retryability_come_from_one_table(
 
 
 class TestExtractionErrorType:
-    """Test ExtractionErrorType enum."""
-
     def test_is_retryable_true(self) -> None:
-        """Test retryable error types."""
         retryable = [
             ExtractionErrorType.TIMEOUT,
             ExtractionErrorType.CONNECTION,
@@ -125,7 +120,6 @@ class TestExtractionErrorType:
             assert error_type.is_retryable is True
 
     def test_is_retryable_false(self) -> None:
-        """Test non-retryable error types."""
         non_retryable = [
             ExtractionErrorType.INVALID_INPUT,
             ExtractionErrorType.INVALID_URL,
@@ -188,14 +182,12 @@ def _legacy_failure_row() -> dict[str, object]:
 
 
 def test_legacy_success_row_loads_through_the_typed_boundary() -> None:
-    """A row written by the deployed cache loads unchanged and typed."""
     row = _legacy_success_row()
 
     stored = StoredExtraction.from_row(row)
 
     assert stored.version == "1"
     assert stored.result.succeeded
-    # The payload keeps the deployed key set exactly:
     assert stored.result.payload == {
         "content": "body text from the archive",
         "final_url": "https://example.com/final",
@@ -211,13 +203,11 @@ def test_legacy_success_row_loads_through_the_typed_boundary() -> None:
 
 
 def test_legacy_failure_row_loads_through_the_typed_boundary() -> None:
-    """A failed row written by the deployed cache loads unchanged and typed."""
     row = _legacy_failure_row()
 
     stored = StoredExtraction.from_row(row)
 
     assert stored.result.status is ResultStatus.RETRYABLE_FAILURE
-    # The payload keeps the deployed key set exactly:
     assert stored.result.payload == {
         "failure_category": "transient",
         "http_status": 429,
@@ -225,7 +215,6 @@ def test_legacy_failure_row_loads_through_the_typed_boundary() -> None:
         "error_message": "HTTP 429: too many requests",
         "request_attempted": True,
     }
-    # The typed read behind the 429 host-cooldown trigger:
     failure = ExtractionFailure.from_payload(stored.result.payload)
     assert failure.http_status == 429
     assert failure.failure_category is FailureCategory.TRANSIENT
@@ -260,10 +249,7 @@ def test_typed_payloads_round_trip_the_deployed_format() -> None:
 
 
 class TestFetchAndExtractText:
-    """Test fetch_and_extract_text function."""
-
     def test_empty_url(self) -> None:
-        """Test empty URL input."""
         result = fetch_and_extract_text("")
         assert result.success is False
         assert result.error_type == ExtractionErrorType.INVALID_INPUT
@@ -324,7 +310,6 @@ class TestFetchAndExtractText:
 
     @patch("climatesense_kg.extraction.sanitize_url")
     def test_invalid_url(self, mock_sanitize: Mock) -> None:
-        """Test invalid URL input."""
         mock_sanitize.return_value = None
         result = fetch_and_extract_text("invalid-url")
         assert result.success is False
@@ -337,7 +322,6 @@ class TestFetchAndExtractText:
     def test_successful_extraction(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
-        """Test successful text extraction with trafilatura."""
         mock_sanitize.return_value = "https://example.com"
         mock_response = Mock(headers={"Content-Type": "text/html"}, encoding="utf-8")
         mock_response.iter_content.return_value = [b"<html>content</html>"]
@@ -356,7 +340,6 @@ class TestFetchAndExtractText:
     @patch("climatesense_kg.extraction.fetch_public_url")
     @patch("climatesense_kg.extraction.sanitize_url")
     def test_timeout_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
-        """Test timeout error handling."""
         mock_sanitize.return_value = "https://example.com"
         mock_fetch.side_effect = requests.Timeout("Timeout")
 
@@ -421,7 +404,6 @@ class TestFetchAndExtractText:
     @patch("climatesense_kg.extraction.fetch_public_url")
     @patch("climatesense_kg.extraction.sanitize_url")
     def test_connection_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
-        """Test connection error handling."""
         mock_sanitize.return_value = "https://example.com"
         mock_fetch.side_effect = requests.ConnectionError("Connection failed")
 
@@ -433,7 +415,6 @@ class TestFetchAndExtractText:
     @patch("climatesense_kg.extraction.fetch_public_url")
     @patch("climatesense_kg.extraction.sanitize_url")
     def test_http_error(self, mock_sanitize: Mock, mock_fetch: Mock) -> None:
-        """Test HTTP error handling."""
         mock_sanitize.return_value = "https://example.com"
 
         http_error = requests.HTTPError("404 Not Found")
@@ -495,7 +476,6 @@ class TestFetchAndExtractText:
     def test_no_text_extracted(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
-        """Test when no text content is extracted."""
         mock_sanitize.return_value = "https://example.com"
         mock_fetch.return_value = Mock(
             headers={"Content-Type": "text/html"},
@@ -515,7 +495,6 @@ class TestFetchAndExtractText:
     def test_no_content_downloaded(
         self, mock_sanitize: Mock, mock_trafilatura: Mock, mock_fetch: Mock
     ) -> None:
-        """Test when no content is downloaded."""
         mock_sanitize.return_value = "https://example.com"
         mock_fetch.return_value = Mock(
             headers={"Content-Type": "text/html"},

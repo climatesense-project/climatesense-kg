@@ -36,9 +36,6 @@ from .utils.text_processing import normalize_analysis_text, sanitize_url
 
 logger = logging.getLogger(__name__)
 
-# Extraction results depend only on the document URL: there is no semantic
-# configuration to hash, so every stored row carries the hash of the empty
-# config.
 _NO_CONFIG_HASH = stable_hash({})
 
 _DEFAULT_DOCUMENT_HEADERS = {
@@ -111,8 +108,6 @@ class ExtractionErrorType(Enum):
 
     @property
     def failure_category(self) -> FailureCategory:
-        """The category for this error type when no HTTP status applies."""
-
         if self.category is None:
             raise ValueError(f"{self.name} failures depend on the HTTP status")
         return self.category
@@ -131,8 +126,6 @@ class ExtractionErrorType(Enum):
 
 @dataclass
 class TextExtractionResult:
-    """Result of text extraction operation."""
-
     success: bool
     content: str = ""
     error_message: str = ""
@@ -144,8 +137,6 @@ class TextExtractionResult:
 
     @property
     def retryable_immediately(self) -> bool:
-        """Return whether another request is useful during the current run."""
-
         if self.error_type is ExtractionErrorType.HTTP_ERROR:
             return self.http_status == 408 or bool(
                 self.http_status is not None and self.http_status >= 500
@@ -154,8 +145,6 @@ class TextExtractionResult:
 
 
 class _CanonicalLinkParser(HTMLParser):
-    """Capture the first HTML canonical link without constructing a DOM."""
-
     def __init__(self) -> None:
         super().__init__()
         self.href: str | None = None
@@ -210,7 +199,6 @@ def _looks_like_access_challenge(document: str, response_url: str) -> bool:
 
 
 def _document_headers_for_url(url: str) -> dict[str, str]:
-    """Return the request profile appropriate for a document URL."""
     hostname = (urlparse(url).hostname or "").rstrip(".").casefold()
     profile = (
         _AFP_DOCUMENT_HEADERS
@@ -221,18 +209,6 @@ def _document_headers_for_url(url: str) -> dict[str, str]:
 
 
 def fetch_and_extract_text(url: str, timeout: float = 10) -> TextExtractionResult:
-    """
-    Fetch and extract main text content from a URL using trafilatura.
-
-    This function attempts to fetch web content and extract the main text
-    using trafilatura's content extraction capabilities.
-
-    Args:
-        url: URL to fetch and extract text from
-
-    Returns:
-        TextExtractionResult: Result containing extracted text or error information
-    """
     if not url:
         return TextExtractionResult(
             success=False,

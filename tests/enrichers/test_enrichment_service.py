@@ -165,8 +165,6 @@ class _DeclaredEnricher(Enricher):
 
 
 class _RecordingEnricher(Enricher):
-    """Enricher that records which reviews receive a stored payload."""
-
     def __init__(self) -> None:
         super().__init__("fixture.recording", version="1")
         self.applied: list[str] = []
