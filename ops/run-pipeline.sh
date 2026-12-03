@@ -1,19 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ============================================================
-# ClimateSense KG nightly deploy pipeline
-# ============================================================
-# Intended to be run nightly from cron. Environment-specific
-# values (project directory, healthcheck URL, lock file, log
-# directory) are read from ops/deploy.env, which is not tracked
-# by git. Copy ops/deploy.env.example to ops/deploy.env and
-# adjust the values. Optional pipeline CLI arguments (e.g.
-# --skip-download) are set via PIPELINE_ARGS in the same file.
-# ============================================================
-
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-PROJECT_DIR=${PROJECT_DIR:-$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)}
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
+PROJECT_DIR=${PROJECT_DIR:-$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)}
 DEPLOY_ENV_FILE=${DEPLOY_ENV_FILE:-"$SCRIPT_DIR/deploy.env"}
 
 if [[ -f "$DEPLOY_ENV_FILE" ]]; then
@@ -96,13 +85,15 @@ cleanup() {
 	rm -f "$LOCK_FILE"
 }
 
-trap cleanup EXIT
-
 exec 200>"$LOCK_FILE"
 if ! flock -n 200; then
 	log "Another instance is already running"
 	exit 1
 fi
+
+# Install the EXIT trap only once this instance owns the lock: a contended
+# run must exit without pinging the healthcheck or touching the lock file.
+trap cleanup EXIT
 
 log "Starting ClimateSense deployment process"
 
@@ -139,8 +130,7 @@ fi
 log "Updating repository..."
 
 if ! git pull --ff-only; then
-	log "Error: Git pull failed. This might be due to conflicts or network issues."
-	log "You may need to manually resolve conflicts or check network connectivity."
+	log "Error: Git pull failed"
 	exit 1
 fi
 
@@ -200,7 +190,8 @@ while [[ $readiness_attempt -le $READINESS_ATTEMPTS ]]; do
 done
 
 if [[ $readiness_ok -ne 1 ]]; then
-	log "Warning: analytics API did not become ready before cache refresh"
+	log "Error: analytics API did not become ready"
+	exit 1
 fi
 
 log "Refreshing analytics API cache..."
@@ -217,9 +208,9 @@ done <<<"$refresh_output"
 if [[ $refresh_status -eq 0 ]]; then
 	log "Analytics API cache refreshed successfully"
 else
-	log "Warning: cache refresh failed with exit code $refresh_status; caches will warm on demand"
+	log "Error: cache refresh failed with exit code $refresh_status"
+	exit 1
 fi
 
 log "Deployment completed successfully"
-log "ClimateSense deployment process finished successfully"
 log "Current commit: $NEW_COMMIT"
