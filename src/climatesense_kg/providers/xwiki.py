@@ -6,7 +6,6 @@ from typing import Any, TypedDict
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import defusedxml.ElementTree as ET
-import requests
 
 from ..config.schemas import XWikiProviderConfig
 from ..utils.text_processing import (
@@ -54,17 +53,14 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
 
         self.logger.info(f"Fetching data from REST API: {base_url}")
 
-        session = requests.Session()
-
         all_pages_data: dict[str, PageSummary] = {}  # {page_id: page_data}
-        successful_tag_requests = 0
+        failed_tags: list[str] = []
 
         # Fetch pages for each tag
         for tag in tags:
             try:
                 self.logger.info(f"Fetching pages for tag: {tag}")
-                pages = self._fetch_pages_for_tag(session, base_url, tag, timeout)
-                successful_tag_requests += 1
+                pages = self._fetch_pages_for_tag(base_url, tag, timeout)
 
                 # Deduplicate pages by ID
                 for page in pages:
@@ -76,10 +72,14 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
 
             except Exception as e:
                 self.logger.error(f"Failed to fetch pages for tag '{tag}': {e}")
-                continue
+                failed_tags.append(tag)
 
-        if tags and successful_tag_requests == 0:
-            raise RuntimeError("All XWiki tag requests failed")
+        if failed_tags:
+            if len(failed_tags) == len(tags):
+                raise RuntimeError("All XWiki tag requests failed")
+            raise RuntimeError(
+                f"Failed to fetch pages for tags: {', '.join(failed_tags)}"
+            )
 
         self.logger.info(f"Found {len(all_pages_data)} unique pages across all tags")
 
@@ -129,12 +129,17 @@ class XWikiProvider(BaseProvider[XWikiProviderConfig]):
         return json.dumps(all_page_details, ensure_ascii=False).encode("utf-8")
 
     def _fetch_pages_for_tag(
-        self, session: requests.Session, base_url: str, tag: str, timeout: int
+        self, base_url: str, tag: str, timeout: int
     ) -> list[PageSummary]:
         """Fetch all pages for a specific tag."""
         url = f"{base_url}/rest/wikis/xwiki/tags/{quote(tag)}"
 
-        response = session.get(url, timeout=timeout)
+        response = _fetch_public_url(
+            url,
+            headers={"Accept": "application/xml"},
+            timeout=timeout,
+            allowed_origin=base_url,
+        )
         response.raise_for_status()
 
         root = ET.fromstring(response.content)

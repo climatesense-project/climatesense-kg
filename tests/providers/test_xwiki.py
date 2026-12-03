@@ -1,5 +1,6 @@
 """Tests for the XWiki provider."""
 
+import json
 from unittest.mock import Mock, patch
 
 import pytest
@@ -83,6 +84,46 @@ class TestXWikiProvider:
         )
         response.raise_for_status.assert_called_once_with()
 
+    @patch("src.climatesense_kg.providers.xwiki._fetch_public_url")
+    def test_tag_listing_requests_are_restricted_to_configured_origin(
+        self, mock_fetch: Mock
+    ) -> None:
+        response = Mock(
+            content=(
+                b'<pageSummaries xmlns="http://www.xwiki.org">'
+                b"<pageSummary>"
+                b'<link rel="http://www.xwiki.org/rel/page" '
+                b'href="https://wiki.example/rest/pages/1"/>'
+                b"<id>page-1</id>"
+                b"<title>Example</title>"
+                b"<rawTitle>Example</rawTitle>"
+                b"<xwikiAbsoluteUrl>https://wiki.example/bin/view/Example</xwikiAbsoluteUrl>"
+                b"</pageSummary>"
+                b"</pageSummaries>"
+            )
+        )
+        mock_fetch.return_value = response
+        provider = XWikiProvider("xwiki")
+
+        pages = provider._fetch_pages_for_tag("https://wiki.example", "climate", 10)
+
+        assert pages == [
+            {
+                "id": "page-1",
+                "title": "Example",
+                "rawTitle": "Example",
+                "absoluteUrl": "https://wiki.example/bin/view/Example",
+                "pageApiUrl": "https://wiki.example/rest/pages/1",
+            }
+        ]
+        mock_fetch.assert_called_once_with(
+            "https://wiki.example/rest/wikis/xwiki/tags/climate",
+            headers={"Accept": "application/xml"},
+            timeout=10,
+            allowed_origin="https://wiki.example",
+        )
+        response.raise_for_status.assert_called_once_with()
+
     def test_complete_tag_failure_is_raised(self) -> None:
         provider = XWikiProvider("xwiki")
         config = XWikiProviderConfig(
@@ -101,6 +142,127 @@ class TestXWikiProvider:
             pytest.raises(RuntimeError, match="All XWiki tag requests failed"),
         ):
             provider.fetch(config)
+
+    def test_partial_tag_failure_is_raised(self) -> None:
+        provider = XWikiProvider("xwiki")
+        config = XWikiProviderConfig(
+            provider_type="xwiki",
+            base_url="https://wiki.example",
+            tags=["climate", "energy"],
+            rate_limit_delay=0,
+        )
+
+        with (
+            patch.object(
+                provider,
+                "_fetch_pages_for_tag",
+                side_effect=[
+                    [
+                        {
+                            "id": "page-1",
+                            "pageApiUrl": "https://wiki.example/rest/pages/1",
+                        }
+                    ],
+                    RuntimeError("transient outage"),
+                ],
+            ),
+            patch.object(
+                provider,
+                "_fetch_page_details",
+                return_value={
+                    "content": "Fact check",
+                    "created": "2026-08-04",
+                    "language": "en",
+                },
+            ),
+            patch.object(
+                provider,
+                "_fetch_organization_site",
+                return_value="https://www.example.org/",
+            ),
+            pytest.raises(RuntimeError),
+        ):
+            provider.fetch(config)
+
+    def test_fetch_returns_deduplicated_combined_pages(self) -> None:
+        provider = XWikiProvider("xwiki")
+        config = XWikiProviderConfig(
+            provider_type="xwiki",
+            base_url="https://wiki.example",
+            tags=["climate", "energy"],
+            rate_limit_delay=0,
+        )
+
+        with (
+            patch.object(
+                provider,
+                "_fetch_pages_for_tag",
+                side_effect=[
+                    [
+                        {
+                            "id": "page-1",
+                            "pageApiUrl": "https://wiki.example/rest/pages/1",
+                        },
+                        {
+                            "id": "page-2",
+                            "pageApiUrl": "https://wiki.example/rest/pages/2",
+                        },
+                    ],
+                    [
+                        {
+                            "id": "page-2",
+                            "pageApiUrl": "https://wiki.example/rest/pages/2",
+                        },
+                        {
+                            "id": "page-3",
+                            "pageApiUrl": "https://wiki.example/rest/pages/3",
+                        },
+                    ],
+                ],
+            ),
+            patch.object(
+                provider,
+                "_fetch_page_details",
+                return_value={
+                    "content": "Fact check",
+                    "created": "2026-08-04",
+                    "language": "en",
+                },
+            ),
+            patch.object(
+                provider,
+                "_fetch_organization_site",
+                return_value="https://www.example.org/",
+            ),
+        ):
+            result = provider.fetch(config)
+
+        assert json.loads(result) == [
+            {
+                "id": "page-1",
+                "pageApiUrl": "https://wiki.example/rest/pages/1",
+                "content": "Fact check",
+                "created": "2026-08-04",
+                "language": "en",
+                "organization_url": "https://www.example.org/",
+            },
+            {
+                "id": "page-2",
+                "pageApiUrl": "https://wiki.example/rest/pages/2",
+                "content": "Fact check",
+                "created": "2026-08-04",
+                "language": "en",
+                "organization_url": "https://www.example.org/",
+            },
+            {
+                "id": "page-3",
+                "pageApiUrl": "https://wiki.example/rest/pages/3",
+                "content": "Fact check",
+                "created": "2026-08-04",
+                "language": "en",
+                "organization_url": "https://www.example.org/",
+            },
+        ]
 
     def test_complete_detail_failure_is_raised(self) -> None:
         provider = XWikiProvider("xwiki")
