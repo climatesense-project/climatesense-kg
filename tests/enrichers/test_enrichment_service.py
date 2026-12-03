@@ -194,7 +194,6 @@ class _RecordingEnricher(Enricher):
 
 def _stored_for(
     enricher: _RecordingEnricher,
-    review: CanonicalClaimReview,
     *,
     version: str,
     input_hash: str,
@@ -215,7 +214,7 @@ def test_apply_stored_applies_current_results(make_review) -> None:
     service._load = Mock(
         return_value={
             subject.key: _stored_for(
-                enricher, review, version="1", input_hash=subject.input_hash
+                enricher, version="1", input_hash=subject.input_hash
             )
         }
     )
@@ -238,7 +237,7 @@ def test_apply_stored_logs_a_stale_result_instead_of_skipping_silently(
     service._load = Mock(
         return_value={
             subject.key: _stored_for(
-                enricher, review, version="0", input_hash=subject.input_hash
+                enricher, version="0", input_hash=subject.input_hash
             )
         }
     )
@@ -275,7 +274,7 @@ def test_process_stage_recomputes_a_stale_result_instead_of_applying_it(
     service._load = Mock(
         return_value={
             subject.key: _stored_for(
-                enricher, review, version="0", input_hash=subject.input_hash
+                enricher, version="0", input_hash=subject.input_hash
             )
         }
     )
