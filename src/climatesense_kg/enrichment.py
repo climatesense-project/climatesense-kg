@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -160,13 +161,44 @@ class EnrichmentService:
         """Apply current successful results to one export batch."""
 
         for enricher in self.enrichers:
-            subjects = enricher.subjects(items)
-            stored = self._load(enricher.name, [subject.key for subject in subjects])
-            for subject in subjects:
-                current = stored.get(subject.key)
-                if current is not None and self._is_current(enricher, subject, current):
-                    if current.result.succeeded:
-                        enricher.apply(subject, current.result.payload)
+            for subject, current in self._stored_results(
+                enricher, enricher.subjects(items)
+            ):
+                if current is None:
+                    continue
+                if not self._is_current(enricher, subject, current):
+                    logger.warning(
+                        "Enrichment [%s] export skips a stale result for %s: "
+                        "stored version=%s input_hash=%s config_hash=%s does not "
+                        "match the current review, so this batch exports without "
+                        "that enrichment",
+                        enricher.name,
+                        subject.key,
+                        current.version,
+                        current.input_hash,
+                        current.config_hash,
+                    )
+                    continue
+                if current.result.succeeded:
+                    enricher.apply(subject, current.result.payload)
+
+    def _stored_results(
+        self,
+        enricher: Enricher,
+        subjects: list[EnrichmentSubject],
+        *,
+        ignore_cache: bool = False,
+    ) -> Iterator[tuple[EnrichmentSubject, StoredEnrichment | None]]:
+        """Pair every subject with its stored result, keeping subject order.
+
+        The paired value is None for a subject with no stored result, and
+        for every subject when the cache is ignored.
+        """
+        stored: dict[str, StoredEnrichment] = (
+            {} if ignore_cache else self._load(enricher.name, [s.key for s in subjects])
+        )
+        for subject in subjects:
+            yield subject, stored.get(subject.key)
 
     def _process_stage(
         self,
@@ -183,18 +215,11 @@ class EnrichmentService:
         total_reviews = total_reviews if total_reviews is not None else len(items)
         subjects = enricher.subjects(items)
         summary = StageSummary(enricher.name, eligible=len(subjects))
-        stored = (
-            {}
-            if ignore_cache
-            else self._load(
-                enricher.name,
-                [subject.key for subject in subjects],
-            )
-        )
         pending: list[EnrichmentSubject] = []
         now = datetime.now(UTC)
-        for subject in subjects:
-            current = stored.get(subject.key)
+        for subject, current in self._stored_results(
+            enricher, subjects, ignore_cache=ignore_cache
+        ):
             if current is None or not self._is_current(enricher, subject, current):
                 pending.append(subject)
                 continue

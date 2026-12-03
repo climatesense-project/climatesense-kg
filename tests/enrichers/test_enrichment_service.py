@@ -11,7 +11,11 @@ import requests
 
 from climatesense_kg.domain import CanonicalClaimReview
 from climatesense_kg.enrichers import Enricher
-from climatesense_kg.enrichment import EnrichmentService, order_enrichers
+from climatesense_kg.enrichment import (
+    EnrichmentService,
+    StoredEnrichment,
+    order_enrichers,
+)
 from climatesense_kg.processing import ProcessingResult, StageSummary
 
 
@@ -158,6 +162,148 @@ class _DeclaredEnricher(Enricher):
         requires: Iterable[str] = (),
     ) -> None:
         super().__init__(name, version="1", provides=provides, requires=requires)
+
+
+class _RecordingEnricher(Enricher):
+    """Enricher that records which reviews receive a stored payload."""
+
+    def __init__(self) -> None:
+        super().__init__("fixture.recording", version="1")
+        self.applied: list[str] = []
+
+    def is_available(self) -> bool:
+        return True
+
+    def subject_key(self, item: CanonicalClaimReview) -> str:
+        return item.claim.uri
+
+    def input_value(self, item: CanonicalClaimReview) -> str:
+        return item.claim.text
+
+    def compute_item(self, item: CanonicalClaimReview) -> ProcessingResult:
+        return ProcessingResult.success({"value": item.claim.text})
+
+    def apply_item(
+        self,
+        item: CanonicalClaimReview,
+        payload: dict[str, object],
+    ) -> None:
+        self.applied.append(item.claim.uri)
+        item.claim.analysis.sentiment = str(payload["value"])
+
+
+def _stored_for(
+    enricher: _RecordingEnricher,
+    review: CanonicalClaimReview,
+    *,
+    version: str,
+    input_hash: str,
+) -> StoredEnrichment:
+    return StoredEnrichment(
+        version=version,
+        input_hash=input_hash,
+        config_hash=enricher.config_hash,
+        result=ProcessingResult.success({"value": "cached"}),
+    )
+
+
+def test_apply_stored_applies_current_results(make_review) -> None:
+    enricher = _RecordingEnricher()
+    review = make_review(claim="current")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    (subject,) = enricher.subjects([review])
+    service._load = Mock(
+        return_value={
+            subject.key: _stored_for(
+                enricher, review, version="1", input_hash=subject.input_hash
+            )
+        }
+    )
+
+    service.apply_stored([review])
+
+    assert enricher.applied == [review.claim.uri]
+    assert review.claim.analysis.sentiment == "cached"
+
+
+def test_apply_stored_logs_a_stale_result_instead_of_skipping_silently(
+    make_review,
+    caplog,
+) -> None:
+    """A stored row whose version no longer matches must not degrade quietly."""
+    enricher = _RecordingEnricher()
+    review = make_review(claim="stale")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    (subject,) = enricher.subjects([review])
+    service._load = Mock(
+        return_value={
+            subject.key: _stored_for(
+                enricher, review, version="0", input_hash=subject.input_hash
+            )
+        }
+    )
+
+    with caplog.at_level(logging.WARNING, logger="climatesense_kg.enrichment"):
+        service.apply_stored([review])
+
+    assert enricher.applied == []
+    assert review.claim.analysis.sentiment is None
+    assert "stale result" in caplog.text
+    assert enricher.name in caplog.text
+    assert subject.key in caplog.text
+
+
+def test_apply_stored_skips_subjects_without_a_stored_result(make_review) -> None:
+    enricher = _RecordingEnricher()
+    review = make_review(claim="missing")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    service._load = Mock(return_value={})
+
+    service.apply_stored([review])
+
+    assert enricher.applied == []
+
+
+def test_process_stage_recomputes_a_stale_result_instead_of_applying_it(
+    make_review,
+) -> None:
+    """The run-time stage recomputes stale rows; only export merely skips."""
+    enricher = _RecordingEnricher()
+    review = make_review(claim="stale")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    (subject,) = enricher.subjects([review])
+    service._load = Mock(
+        return_value={
+            subject.key: _stored_for(
+                enricher, review, version="0", input_hash=subject.input_hash
+            )
+        }
+    )
+    service._store = Mock()
+
+    summary = service._process_stage(
+        enricher, [review], offline=False, ignore_cache=False
+    )
+
+    assert summary.cached == 0
+    assert summary.succeeded == 1
+    assert enricher.applied == [review.claim.uri]
+    assert review.claim.analysis.sentiment == "stale"
+
+
+def test_process_stage_respects_ignore_cache_and_reports_missing(make_review) -> None:
+    enricher = _RecordingEnricher()
+    review = make_review(claim="ignored")
+    service = EnrichmentService(Mock(), Mock(), [enricher])
+    service._load = Mock(return_value={})
+
+    summary = service._process_stage(
+        enricher, [review], offline=True, ignore_cache=True
+    )
+
+    service._load.assert_not_called()
+    assert summary.eligible == 1
+    assert summary.missing == 1
 
 
 def test_order_enrichers_preserves_the_input_order_without_declarations() -> None:
