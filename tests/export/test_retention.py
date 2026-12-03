@@ -1,10 +1,29 @@
 """Tests for RDF snapshot retention pruning."""
 
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from climatesense_kg.export import retain_latest_snapshots
+from climatesense_kg.export import RdfExporter, retain_latest_snapshots
+from climatesense_kg.rdf_generation.generator import RDFGenerator
+
+BASE = "http://data.climatesense-project.eu"
+
+
+def _exporter(template: str, keep_latest: int) -> RdfExporter:
+    reader = Mock()
+    reader.count.return_value = 0
+    reader.iter_batches.return_value = iter(())
+    return RdfExporter(
+        reader,
+        Mock(),
+        RDFGenerator(BASE),
+        output_path_template=template,
+        enrichment_graphs={},
+        keep_latest=keep_latest,
+    )
 
 
 def _make_snapshot_dirs(root: Path, names: list[str]) -> list[Path]:
@@ -73,3 +92,71 @@ def test_retention_ignores_non_directory_entries(tmp_path: Path) -> None:
 def test_retention_raises_for_missing_root(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="not a directory"):
         retain_latest_snapshots(tmp_path / "missing", 3)
+
+
+def test_template_without_directory_is_rejected() -> None:
+    with pytest.raises(ValueError, match="must place artifacts under a directory"):
+        _exporter("{SOURCE}.nt.gz", keep_latest=0)
+
+
+def test_retention_targets_flat_snapshot_root(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    root = data / "rdf"
+    root.mkdir(parents=True)
+    (data / "postgres").mkdir()
+    older = root / "2026-08-14_000000"
+    kept = root / "2026-08-15_000000"
+    for snapshot in (older, kept):
+        snapshot.mkdir()
+        (snapshot / "claimreviewdata.nt.gz").write_bytes(b"<s> <p> <o> .\n")
+    exporter = _exporter(str(root / "{SOURCE}.nt.gz"), keep_latest=1)
+
+    report = exporter.run(("claimreviewdata",), datetime(2026, 8, 16))
+
+    assert not older.exists()
+    assert kept.is_dir()
+    assert (data / "postgres").is_dir()
+    assert report.artifacts[0].complete
+
+
+def test_retention_prunes_shipped_template_snapshot_root(tmp_path: Path) -> None:
+    root = tmp_path / "data" / "rdf"
+    root.mkdir(parents=True)
+    oldest = root / "2026-08-13_000000"
+    kept = root / "2026-08-14_000000"
+    for snapshot in (oldest, kept):
+        snapshot.mkdir()
+        (snapshot / "claimreviewdata.nt.gz").write_bytes(b"<s> <p> <o> .\n")
+    exporter = _exporter(
+        str(root / "{DATETIME}" / "{SOURCE}.nt.gz"),
+        keep_latest=2,
+    )
+
+    report = exporter.run(("claimreviewdata",), datetime(2026, 8, 15))
+
+    assert not oldest.exists()
+    assert kept.is_dir()
+    assert (root / "2026-08-15_000000" / "claimreviewdata.nt.gz").is_file()
+    assert report.artifacts[0].complete
+
+
+def test_retention_targets_deep_snapshot_root(tmp_path: Path) -> None:
+    root = tmp_path / "data" / "rdf" / "snapshots"
+    root.mkdir(parents=True)
+    (root.parent / "catalog").mkdir()
+    oldest = root / "2026-08-13_000000"
+    kept = root / "2026-08-14_000000"
+    for snapshot in (oldest, kept):
+        snapshot.mkdir()
+        (snapshot / "claimreviewdata.nt.gz").write_bytes(b"<s> <p> <o> .\n")
+    exporter = _exporter(
+        str(root / "{DATETIME}" / "{SOURCE}.nt.gz"),
+        keep_latest=2,
+    )
+
+    report = exporter.run(("claimreviewdata",), datetime(2026, 8, 15))
+
+    assert not oldest.exists()
+    assert kept.is_dir()
+    assert (root.parent / "catalog").is_dir()
+    assert report.artifacts[0].complete

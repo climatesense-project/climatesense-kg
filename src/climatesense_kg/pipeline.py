@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime
 import logging
-from pathlib import Path
 import time
 
 from dotenv import load_dotenv
@@ -13,7 +12,7 @@ from dotenv import load_dotenv
 from .bootstrap import PipelineServices, build_services
 from .config import PipelineConfig
 from .database import PipelineRun
-from .export import ExportSummary, retain_latest_snapshots
+from .export import ExportSummary
 from .identity import IdentitySummary
 from .ingestion import IngestionSummary
 from .processing import StageSummary, stable_hash
@@ -99,16 +98,6 @@ class Pipeline:
                 datetime.now(),
             )
             self._require_deployable_export(exported)
-            keep_latest = self.config.output.retention.keep_latest
-            if keep_latest > 0:
-                rdf_root = Path(self.config.output.output_path).parent.parent
-                removed = retain_latest_snapshots(rdf_root, keep_latest)
-                if removed:
-                    logger.info(
-                        "Retention removed %d old snapshot dir(s) from %s",
-                        len(removed),
-                        rdf_root,
-                    )
             degraded = bool(
                 ingestion.failed_sources
                 or (extraction and not extraction.complete)

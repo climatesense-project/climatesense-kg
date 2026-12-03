@@ -90,6 +90,7 @@ def build_services(config: PipelineConfig) -> PipelineServices:
             RDFGenerator(base_uri=config.output.base_uri),
             output_path_template=str(config.output.output_path),
             enrichment_graphs=enrichment_graphs,
+            keep_latest=config.output.retention.keep_latest,
             batch_size=config.batch_size,
             progress_interval_seconds=config.progress_interval_seconds,
         ),

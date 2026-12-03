@@ -25,6 +25,22 @@ logger = logging.getLogger(__name__)
 
 ArtifactKind = Literal["source", "enrichment"]
 
+_OUTPUT_PLACEHOLDERS = ("{DATE}", "{TIME}", "{DATETIME}", "{TIMESTAMP}", "{SOURCE}")
+
+
+def _snapshot_root(output_path_template: str) -> Path:
+    parts: list[str] = []
+    for part in Path(output_path_template).parts[:-1]:
+        if any(placeholder in part for placeholder in _OUTPUT_PLACEHOLDERS):
+            break
+        parts.append(part)
+    if not parts:
+        raise ValueError(
+            "RDF output template must place artifacts under a directory: "
+            f"{output_path_template}"
+        )
+    return Path(*parts)
+
 
 @dataclass(frozen=True)
 class RdfArtifact:
@@ -81,6 +97,7 @@ class RdfExporter:
         *,
         output_path_template: str,
         enrichment_graphs: dict[str, frozenset[str]],
+        keep_latest: int = 0,
         batch_size: int = 500,
         progress_interval_seconds: float = 10.0,
     ) -> None:
@@ -88,11 +105,15 @@ class RdfExporter:
             raise ValueError("Export batch size must be positive")
         if "{SOURCE}" not in output_path_template:
             raise ValueError("RDF output path must contain {SOURCE}")
+        if keep_latest < 0:
+            raise ValueError("Export retention keep_latest must be non-negative")
         self.reader = reader
         self.enrichment = enrichment
         self.generator = generator
         self.output_path_template = output_path_template
         self.enrichment_graphs = enrichment_graphs
+        self.keep_latest = keep_latest
+        self.snapshot_root = _snapshot_root(output_path_template)
         self.batch_size = batch_size
         self.progress_interval_seconds = progress_interval_seconds
 
@@ -146,6 +167,15 @@ class RdfExporter:
             if stream.failed_items
         )
         self._write_completion_marker(artifacts)
+        if self.keep_latest > 0:
+            rdf_root = self.snapshot_root
+            removed = retain_latest_snapshots(rdf_root, self.keep_latest)
+            if removed:
+                logger.info(
+                    "Retention removed %d old snapshot dir(s) from %s",
+                    len(removed),
+                    rdf_root,
+                )
         return ExportSummary(
             artifacts=tuple(artifacts),
             reviews=processed,

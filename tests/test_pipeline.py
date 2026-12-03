@@ -5,11 +5,7 @@ from unittest.mock import Mock
 from uuid import uuid4
 
 from climatesense_kg.bootstrap import PipelineServices
-from climatesense_kg.config.schemas import (
-    OutputConfig,
-    PipelineConfig,
-    SnapshotRetentionConfig,
-)
+from climatesense_kg.config.schemas import PipelineConfig
 from climatesense_kg.database import PipelineRun
 from climatesense_kg.export import ExportSummary, RdfArtifact
 from climatesense_kg.identity import IdentitySummary
@@ -124,43 +120,3 @@ def test_incomplete_enrichment_publishes_degraded_snapshot(
     assert result.degraded
     mocks["exporter"].run.assert_called_once()
     assert mocks["database"].finish_run.call_args.kwargs["status"] == "complete"
-
-
-def _retention_config(tmp_path: Path, keep_latest: int) -> PipelineConfig:
-    return PipelineConfig(
-        output=OutputConfig(
-            output_path=str(tmp_path / "{DATETIME}" / "{SOURCE}.nt.gz"),
-            retention=SnapshotRetentionConfig(keep_latest=keep_latest),
-        )
-    )
-
-
-def _seed_snapshot_dirs(tmp_path: Path) -> list[Path]:
-    dirs = []
-    for name in ("2026-08-14_000000", "2026-08-15_000000"):
-        snapshot = tmp_path / name
-        snapshot.mkdir()
-        (snapshot / "source.nt.gz").write_bytes(b"<s> <p> <o> .\n")
-        dirs.append(snapshot)
-    return dirs
-
-
-def test_pipeline_prunes_old_snapshots_after_export(tmp_path: Path) -> None:
-    services, _mocks = _services(tmp_path)
-    dirs = _seed_snapshot_dirs(tmp_path)
-
-    result = Pipeline(_retention_config(tmp_path, keep_latest=1), services).run()
-
-    assert result.success
-    assert not dirs[0].exists()
-    assert dirs[1].is_dir()
-
-
-def test_pipeline_keeps_snapshots_when_retention_disabled(tmp_path: Path) -> None:
-    services, _mocks = _services(tmp_path)
-    dirs = _seed_snapshot_dirs(tmp_path)
-
-    result = Pipeline(_retention_config(tmp_path, keep_latest=0), services).run()
-
-    assert result.success
-    assert all(path.is_dir() for path in dirs)
