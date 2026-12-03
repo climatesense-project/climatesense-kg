@@ -15,6 +15,8 @@ from dataclasses import dataclass
 import logging
 from typing import Any
 
+import requests
+
 from ..domain import CanonicalClaimReview
 from ..processing import ProcessingResult, stable_hash
 
@@ -199,13 +201,27 @@ class Enricher:
     def is_available(self) -> bool:
         """Report whether the external service is reachable.
 
-        Implementations should catch their own connection errors and return
-        False.
+        Probes the service once and treats any probe failure, including a
+        failed connection, as unavailability. The enrichment service probes
+        at most once per availability key per run and skips all computation
+        when this returns False. Services that do not answer HTTP override
+        this method wholesale.
+        """
+        try:
+            response = self._probe()
+        except NotImplementedError:
+            raise
+        except Exception as exc:
+            self.logger.warning("Enricher %s unavailable: %s", self.name, exc)
+            return False
+        return response.status_code == 200
 
-        Returns:
-            Whether computation may proceed. The enrichment service probes at
-            most once per availability key per run and skips all computation
-            when this returns False.
+    def _probe(self) -> requests.Response:
+        """Send one cheap request whose status signals service availability.
+
+        Raises:
+            NotImplementedError: From the default, so an enricher without
+                a probe fails loudly instead of reporting unavailability.
         """
         raise NotImplementedError
 

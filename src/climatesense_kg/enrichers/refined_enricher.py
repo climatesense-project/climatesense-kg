@@ -33,18 +33,13 @@ class RefinedEnricher(TextEntityLinker):
         )
         self.confidence = confidence
 
-    def is_available(self) -> bool:
-        try:
-            response = requests.post(
-                self.api_url,
-                headers=self.headers,
-                json={"text": "test"},
-                timeout=5,
-            )
-            return response.status_code == 200
-        except Exception as exc:
-            self.logger.warning("ReFinED unavailable: %s", exc)
-            return False
+    def _probe(self) -> requests.Response:
+        return requests.post(
+            self.api_url,
+            headers=self.headers,
+            json={"text": "test"},
+            timeout=5,
+        )
 
     def request_payload(self, text: str) -> dict[str, Any]:
         return {"json": {"text": text}}

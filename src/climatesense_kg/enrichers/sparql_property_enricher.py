@@ -76,17 +76,13 @@ class SparqlEntityPropertyEnricher(Enricher):
             "User-Agent": USER_AGENT,
         }
 
-    def is_available(self) -> bool:
-        try:
-            response = requests.get(
-                self.endpoint,
-                params={"query": self.availability_query},
-                headers=self.headers,
-                timeout=self.timeout,
-            )
-            return response.status_code == 200
-        except requests.RequestException:
-            return False
+    def _probe(self) -> requests.Response:
+        return requests.get(
+            self.endpoint,
+            params={"query": self.availability_query},
+            headers=self.headers,
+            timeout=self.timeout,
+        )
 
     def subjects(self, items: list[CanonicalClaimReview]) -> list[EnrichmentSubject]:
         entity_map = self._collect_all_entity_references(items)

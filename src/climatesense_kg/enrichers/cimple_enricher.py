@@ -72,15 +72,8 @@ class CimpleModelEnricher(Enricher):
             "X-API-Key": api_key,
         }
 
-    def is_available(self) -> bool:
-        try:
-            response = requests.get(
-                f"{self.api_url}/health", headers=self.headers, timeout=5
-            )
-            return response.status_code == 200
-        except Exception as exc:
-            self.logger.warning("CIMPLE Factors API unavailable: %s", exc)
-            return False
+    def _probe(self) -> requests.Response:
+        return requests.get(f"{self.api_url}/health", headers=self.headers, timeout=5)
 
     def subject_key(self, item: CanonicalClaimReview) -> str:
         return item.claim.uri
