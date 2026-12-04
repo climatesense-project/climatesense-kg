@@ -39,7 +39,13 @@ from climatesense_kg.domain import (
 from climatesense_kg.enrichers import Enricher
 from climatesense_kg.enrichment import EnrichmentService
 from climatesense_kg.export import RdfExporter
-from climatesense_kg.extraction import DocumentExtractionService, DocumentTarget
+from climatesense_kg.extraction import (
+    DocumentExtractionService,
+    DocumentTarget,
+    ExtractionFailure,
+    ExtractionSuccess,
+    FailureCategory,
+)
 from climatesense_kg.identity import IdentityService, IdentitySummary
 from climatesense_kg.identity.repository import IdentityRepository
 from climatesense_kg.ingestion import IngestionService
@@ -332,7 +338,19 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
     variant = _record("variant", "https://factual.ro/article?page=2", "Same claim", "")
     first_ids, _, _ = _install(database, [original], batch_size=1)
     original_document = _project(database)[0].document.id
-    _extract(database, variant, ProcessingResult.retryable({"error": "timeout"}))
+    _extract(
+        database,
+        variant,
+        ProcessingResult.retryable(
+            ExtractionFailure(
+                failure_category=FailureCategory.TRANSIENT,
+                http_status=None,
+                error_type="timeout",
+                error_message="timeout",
+                request_attempted=True,
+            ).to_payload()
+        ),
+    )
     second_ids, _, _ = _install(database, [variant], batch_size=1)
     retired_review = second_ids[variant.source.record_key]
     assert retired_review != first_ids[original.source.record_key]
@@ -355,11 +373,11 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
         database,
         variant,
         ProcessingResult.success(
-            {
-                "content": content,
-                "final_url": variant.document.observed_url,
-                "canonical_url": canonical,
-            }
+            ExtractionSuccess(
+                content=content,
+                final_url=variant.document.observed_url,
+                canonical_url=canonical,
+            ).to_payload()
         ),
     )
     summary, run_id = _reconcile(database, batch_size)
@@ -435,7 +453,11 @@ def test_transitive_merges_preserve_distinct_claims_and_all_sources(
         database,
         c,
         ProcessingResult.success(
-            {"content": "Body gamma", "canonical_url": b.document.observed_url}
+            ExtractionSuccess(
+                content="Body gamma",
+                final_url=c.document.observed_url,
+                canonical_url=b.document.observed_url,
+            ).to_payload()
         ),
     )
     run = database.start_run("bridge")
@@ -482,7 +504,11 @@ def test_later_merge_updates_history_to_current_survivor(database: Database) -> 
         database,
         c,
         ProcessingResult.success(
-            {"canonical_url": b.document.observed_url, "content": "Body gamma"}
+            ExtractionSuccess(
+                content="Body gamma",
+                final_url=c.document.observed_url,
+                canonical_url=b.document.observed_url,
+            ).to_payload()
         ),
     )
     _reconcile(database)
@@ -490,7 +516,11 @@ def test_later_merge_updates_history_to_current_survivor(database: Database) -> 
         database,
         b,
         ProcessingResult.success(
-            {"canonical_url": a.document.observed_url, "content": "Body beta"}
+            ExtractionSuccess(
+                content="Body beta",
+                final_url=b.document.observed_url,
+                canonical_url=a.document.observed_url,
+            ).to_payload()
         ),
     )
     _reconcile(database)
@@ -523,10 +553,11 @@ def test_reconciliation_failure_rolls_back_all_identity_writes(
         database,
         b,
         ProcessingResult.success(
-            {
-                "canonical_url": a.document.observed_url,
-                "content": "New complete document content",
-            }
+            ExtractionSuccess(
+                content="New complete document content",
+                final_url=b.document.observed_url,
+                canonical_url=a.document.observed_url,
+            ).to_payload()
         ),
     )
     install_evidence = IdentityRepository._install_evidence
@@ -770,11 +801,11 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
         rate_limit_delay=0,
     )
     success = ProcessingResult.success(
-        {
-            "content": "Extracted document body",
-            "final_url": record.document.observed_url,
-            "canonical_url": None,
-        }
+        ExtractionSuccess(
+            content="Extracted document body",
+            final_url=record.document.observed_url,
+            canonical_url=None,
+        ).to_payload()
     )
     service._compute_many = Mock(
         side_effect=lambda targets, _executor: [success] * len(targets)
@@ -792,7 +823,13 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
             (
                 target,
                 ProcessingResult.retryable(
-                    {"error": "later"},
+                    ExtractionFailure(
+                        failure_category=FailureCategory.TRANSIENT,
+                        http_status=None,
+                        error_type="timeout",
+                        error_message="later",
+                        request_attempted=True,
+                    ).to_payload(),
                     retry_at=datetime.now(UTC) + timedelta(hours=1),
                 ),
             )
@@ -806,7 +843,15 @@ def test_extraction_reuse_retry_retention_and_ignore_cache(
         [
             (
                 target,
-                ProcessingResult.permanent_failure({"error": "gone"}),
+                ProcessingResult.permanent_failure(
+                    ExtractionFailure(
+                        failure_category=FailureCategory.PERMANENT,
+                        http_status=None,
+                        error_type="unsupported",
+                        error_message="gone",
+                        request_attempted=True,
+                    ).to_payload()
+                ),
             )
         ]
     )
