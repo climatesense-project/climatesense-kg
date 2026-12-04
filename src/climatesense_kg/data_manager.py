@@ -6,15 +6,7 @@ from pathlib import Path
 
 from .config.schemas import DataSourceConfig, ProviderConfig
 from .domain import SourceReviewRecord
-from .processors import (
-    ClaimReviewDataProcessor,
-    ClimafactsProcessor,
-    ClimateFeverProcessor,
-    DbkfProcessor,
-    DefactoProcessor,
-    DesmogProcessor,
-    EuroClimateCheckProcessor,
-)
+from .processor_registry import PROCESSOR_REGISTRATIONS
 from .processors.base import BaseProcessor
 from .provider_registry import PROVIDER_REGISTRATIONS
 from .providers.base import BaseProvider
@@ -37,17 +29,6 @@ class DataManager:
         """
         self.cache = DataCache(Path(cache_dir), default_ttl_hours)
         self.logger = logging.getLogger(f"{__name__}.{self.__class__.__name__}")
-
-        # Processor type mapping
-        self._processors: dict[str, type[BaseProcessor]] = {
-            "claimreviewdata": ClaimReviewDataProcessor,
-            "climafacts": ClimafactsProcessor,
-            "climate-fever": ClimateFeverProcessor,
-            "euroclimatecheck": EuroClimateCheckProcessor,
-            "dbkf": DbkfProcessor,
-            "defacto": DefactoProcessor,
-            "desmog": DesmogProcessor,
-        }
 
     def get_data(
         self, source_config: DataSourceConfig, skip_download: bool = False
@@ -129,11 +110,11 @@ class DataManager:
 
     def _create_processor(self, source_name: str, source_type: str) -> BaseProcessor:
         """Create processor instance from source type."""
-        if source_type not in self._processors:
+        registration = PROCESSOR_REGISTRATIONS.get(source_type)
+        if registration is None:
             raise ValueError(f"Unknown processor type: {source_type}")
 
-        processor_class = self._processors[source_type]
-        return processor_class(source_name)
+        return registration.processor_type(source_name)
 
     def clear_cache(self, source_name: str | None = None) -> None:
         """Clear cache entries.

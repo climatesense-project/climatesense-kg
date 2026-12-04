@@ -19,6 +19,8 @@ from .base import BaseProcessor
 class EuroClimateCheckProcessor(BaseProcessor):
     """Processor for EuroClimateCheck data."""
 
+    source_type = "euroclimatecheck"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process EuroClimateCheck raw data into source observations."""
         data = json.loads(raw_data.decode("utf-8"))
@@ -60,7 +62,6 @@ class EuroClimateCheckProcessor(BaseProcessor):
         )
 
         return self._source_record(
-            source_type="euroclimatecheck",
             claim=claim,
             organization=organization,
             review_url=item.get("url", ""),

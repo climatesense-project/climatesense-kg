@@ -67,6 +67,8 @@ class ClimateFeverItem(BaseModel):
 class ClimateFeverProcessor(BaseProcessor):
     """Processor for the CLIMATE-FEVER JSONL dataset."""
 
+    source_type = "climate-fever"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         text_stream = raw_data.decode("utf-8")
 
@@ -112,7 +114,6 @@ class ClimateFeverProcessor(BaseProcessor):
         review_text = self._build_review_text(item.evidences)
 
         return self._source_record(
-            source_type="climate-fever",
             claim=claim,
             review_url=review_url,
             organization=_DATASET_ORGANIZATION,

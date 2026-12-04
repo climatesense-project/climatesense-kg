@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 import logging
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, ClassVar
 
 from ..domain import (
     CanonicalClaim,
@@ -18,6 +18,8 @@ from ..domain import (
 
 class BaseProcessor(ABC):
     """Abstract base class for data processors."""
+
+    source_type: ClassVar[str]
 
     def __init__(self, name: str):
         """Initialize processor.
@@ -63,7 +65,6 @@ class BaseProcessor(ABC):
     def _source_record(
         self,
         *,
-        source_type: str,
         claim: CanonicalClaim,
         organization: OrganizationReference,
         review_url: str,
@@ -84,7 +85,7 @@ class BaseProcessor(ABC):
         return SourceReviewRecord(
             source=SourceReference.from_observation(
                 source_name=self.name,
-                source_type=source_type,
+                source_type=self.source_type,
                 observed_url=review_url,
                 claim_text=claim.text,
                 native_id=native_id,

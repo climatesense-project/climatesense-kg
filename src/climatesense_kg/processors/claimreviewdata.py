@@ -18,6 +18,8 @@ from .base import BaseProcessor
 class ClaimReviewDataProcessor(BaseProcessor):
     """Processor for ClaimReviewData JSON data."""
 
+    source_type = "claimreviewdata"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process ClaimReviewData raw data into source observations."""
         yield from self.process_stream(BytesIO(raw_data))
@@ -178,7 +180,6 @@ class ClaimReviewDataProcessor(BaseProcessor):
             )
             source_records.append(
                 self._source_record(
-                    source_type="claimreviewdata",
                     claim=claim,
                     organization=organization,
                     review_url=item.get("review_url", ""),

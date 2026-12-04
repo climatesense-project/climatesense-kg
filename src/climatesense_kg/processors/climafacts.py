@@ -27,6 +27,8 @@ SCHEMA_CLAIM_REVIEW_TYPE = SCHEMA_NS["ClaimReview"]
 class ClimafactsProcessor(BaseProcessor):
     """Processor for Climafacts RDF Turtle releases."""
 
+    source_type = "climafacts"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         graph = Graph()
         graph.parse(data=raw_data.decode("utf-8"), format="turtle")
@@ -68,7 +70,6 @@ class ClimafactsProcessor(BaseProcessor):
     ) -> SourceReviewRecord:
         """Create a source review record with the given parameters."""
         return self._source_record(
-            source_type="climafacts",
             claim=claim,
             review_url=review_url,
             organization=organization,

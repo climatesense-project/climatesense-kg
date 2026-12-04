@@ -16,6 +16,8 @@ from .base import BaseProcessor
 class DefactoProcessor(BaseProcessor):
     """Processor for DE FACTO data."""
 
+    source_type = "defacto"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process DE FACTO raw data into source observations."""
         data = json.loads(raw_data.decode("utf-8"))
@@ -58,7 +60,6 @@ class DefactoProcessor(BaseProcessor):
         review_text = self._clean_xwiki_content(page_data.get("content", ""))
 
         return self._source_record(
-            source_type="defacto",
             claim=claim,
             organization=organization,
             review_url=review_url,

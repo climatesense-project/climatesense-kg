@@ -14,6 +14,8 @@ from .base import BaseProcessor
 class DbkfProcessor(BaseProcessor):
     """Processor for DBKF data."""
 
+    source_type = "dbkf"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Process DBKF raw data into source observations."""
         data = json.loads(raw_data.decode("utf-8"))
@@ -66,7 +68,6 @@ class DbkfProcessor(BaseProcessor):
         review_text = f"{headline}\n{review_body}".strip()
 
         return self._source_record(
-            source_type="dbkf",
             claim=claim,
             organization=organization,
             review_url=item.get("externalUrl", ""),

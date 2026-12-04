@@ -22,6 +22,8 @@ _MIN_CLAIM_TOKENS = 2
 class DesmogProcessor(BaseProcessor):
     """Processor for DeSmog claims stored as RDF Turtle."""
 
+    source_type = "desmog"
+
     def process(self, raw_data: bytes) -> Iterator[SourceReviewRecord]:
         """Parse RDF content and yield source observations."""
         graph = Graph()
@@ -80,7 +82,6 @@ class DesmogProcessor(BaseProcessor):
             )
 
         return self._source_record(
-            source_type="desmog",
             claim=claim,
             review_url=review_url,
             organization=organization,
