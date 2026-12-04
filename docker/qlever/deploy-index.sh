@@ -2,36 +2,20 @@
 
 set -eu
 
-repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
+repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 data_dir="$repo_root/data"
 compose_file="$repo_root/docker/docker-compose.yml"
 qlever_compose_file="$repo_root/docker/docker-compose.qlever.yml"
 template="$repo_root/docker/qlever/Qleverfile"
 snapshot_path=${1:-}
 
-if [ -z "$snapshot_path" ]; then
-    snapshot_path=$(find "$data_dir/rdf" -mindepth 2 -maxdepth 2 -type f -name .complete -print | sort | tail -n 1)
-    snapshot_path=${snapshot_path%/*}
-elif [ ! -d "$snapshot_path" ] && [ -d "$repo_root/$snapshot_path" ]; then
-    snapshot_path="$repo_root/$snapshot_path"
-fi
+# shellcheck source=ops/lib/snapshot.sh
+. "$repo_root/ops/lib/snapshot.sh"
 
-if [ -z "$snapshot_path" ] || [ ! -d "$snapshot_path" ]; then
-    echo "No completed RDF snapshot run directory found. Pass its path explicitly." >&2
-    exit 1
-fi
-
-snapshot_dir=$(CDPATH= cd -- "$snapshot_path" && pwd)
+snapshot_dir=$(select_snapshot "$repo_root" "$data_dir" "$snapshot_path") || exit 1
+validate_snapshot "$data_dir" "$snapshot_dir"
 snapshot_name=$(basename "$snapshot_dir")
 snapshot_id=$snapshot_name
-
-case "$snapshot_name" in
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]) ;;
-    *)
-        echo "Snapshot must be a run directory named YYYY-MM-DD_HHMMSS: $snapshot_dir" >&2
-        exit 1
-        ;;
-esac
 
 case "$snapshot_dir/" in
     "$data_dir"/*) snapshot_relative=${snapshot_dir#"$data_dir"/} ;;
@@ -40,30 +24,6 @@ case "$snapshot_dir/" in
         exit 1
         ;;
 esac
-
-if [ ! -f "$snapshot_dir/.complete" ]; then
-    echo "Snapshot is not marked complete: $snapshot_dir/.complete" >&2
-    exit 1
-fi
-
-for artifact in "$snapshot_dir"/*.nt.gz; do
-    if [ ! -s "$artifact" ]; then
-        echo "Incomplete snapshot; empty file: $artifact" >&2
-        exit 1
-    fi
-done
-
-for catalog in "$data_dir/organizations.ttl" "$data_dir/graphs.ttl"; do
-    if [ ! -s "$catalog" ]; then
-        echo "Missing or empty catalog: $catalog" >&2
-        exit 1
-    fi
-done
-
-if ! find "$data_dir/vocabularies" -type f -name '*.ttl' -size +0c -print -quit | grep -q .; then
-    echo "No non-empty Turtle vocabularies found in $data_dir/vocabularies" >&2
-    exit 1
-fi
 
 temporary_dir=$(mktemp -d "${TMPDIR:-/tmp}/climatesense-qlever.XXXXXX")
 trap 'rm -rf "$temporary_dir"' EXIT HUP INT TERM
