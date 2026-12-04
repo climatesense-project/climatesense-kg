@@ -14,7 +14,7 @@ from ..domain import (
     EntityMention,
     EntityPropertyValue,
 )
-from ..utils.text_processing import sanitize_url
+from ..utils.text_processing import redact_url_credentials, sanitize_url
 
 
 class RDFGenerator:
@@ -148,6 +148,18 @@ class RDFGenerator:
             if property_entity_uris is None or entity.uri in property_entity_uris:
                 self._add_entity_properties(entity_uri, entity.properties)
 
+    def _sanitized_url(self, raw_url: str, context: str) -> URIRef | None:
+        """Sanitize a URL, dropping it with a warning when unparseable."""
+        sanitized = sanitize_url(raw_url)
+        if sanitized is None:
+            self.logger.warning(
+                "Dropping unparseable %s URL: %s",
+                context,
+                redact_url_credentials(raw_url),
+            )
+            return None
+        return URIRef(sanitized)
+
     def _generate_people_rdf(self, people: list[CanonicalPerson]) -> list[URIRef]:
         """Generate RDF nodes for canonical people and return their URIs."""
 
@@ -171,19 +183,17 @@ class RDFGenerator:
             self.graph.add((person_uri, self.SCHEMA.name, Literal(person.name)))
 
         if person.website:
-            sanitized = sanitize_url(person.website)
-            if sanitized:
-                self.graph.add((person_uri, self.SCHEMA.url, URIRef(sanitized)))
+            website_node = self._sanitized_url(person.website, "person website")
+            if website_node:
+                self.graph.add((person_uri, self.SCHEMA.url, website_node))
 
         if person.role:
             self.graph.add((person_uri, self.SCHEMA.jobTitle, Literal(person.role)))
 
         if person.source_uri:
-            sanitized_source = sanitize_url(person.source_uri)
-            if sanitized_source:
-                self.graph.add(
-                    (person_uri, self.SCHEMA.sameAs, URIRef(sanitized_source))
-                )
+            source_node = self._sanitized_url(person.source_uri, "person source")
+            if source_node:
+                self.graph.add((person_uri, self.SCHEMA.sameAs, source_node))
 
         return person_uri
 
@@ -220,9 +230,9 @@ class RDFGenerator:
 
         # Emit every URL alias recorded for this canonical review.
         for review_url in sorted(claim_review.document.urls):
-            sanitized_url = sanitize_url(review_url)
-            if sanitized_url:
-                self.graph.add((review_uri, self.SCHEMA.url, URIRef(sanitized_url)))
+            url_node = self._sanitized_url(review_url, "review document")
+            if url_node:
+                self.graph.add((review_uri, self.SCHEMA.url, url_node))
 
         # Date published
         if claim_review.date_published:
@@ -292,19 +302,9 @@ class RDFGenerator:
 
         # License
         if claim_review.license_url:
-            sanitized_license = sanitize_url(claim_review.license_url)
-            if sanitized_license:
-                self.graph.add(
-                    (review_uri, self.SCHEMA.license, URIRef(sanitized_license))
-                )
-            else:
-                self.graph.add(
-                    (
-                        review_uri,
-                        self.SCHEMA.license,
-                        Literal(claim_review.license_url),
-                    )
-                )
+            license_node = self._sanitized_url(claim_review.license_url, "license")
+            if license_node:
+                self.graph.add((review_uri, self.SCHEMA.license, license_node))
 
     def _generate_claim_rdf(self, claim: CanonicalClaim) -> URIRef:
         """Generate RDF for a claim."""
@@ -319,11 +319,9 @@ class RDFGenerator:
 
         # Appearances
         for appearance_url in claim.appearances:
-            sanitized_url = sanitize_url(appearance_url)
-            if sanitized_url:
-                self.graph.add(
-                    (claim_uri, self.SCHEMA.appearance, URIRef(sanitized_url))
-                )
+            appearance_node = self._sanitized_url(appearance_url, "claim appearance")
+            if appearance_node:
+                self.graph.add((claim_uri, self.SCHEMA.appearance, appearance_node))
 
         # Keywords
         for keyword in claim.keywords:

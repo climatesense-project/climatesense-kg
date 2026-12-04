@@ -3,6 +3,7 @@
 from dataclasses import replace
 from datetime import datetime
 import gzip
+import logging
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import UUID
@@ -15,6 +16,7 @@ from climatesense_kg.domain import (
     CanonicalClaim,
     CanonicalClaimReview,
     CanonicalOrganization,
+    CanonicalPerson,
     CanonicalRating,
     CanonicalReviewDocument,
     EntityMention,
@@ -428,4 +430,32 @@ def test_date_published_projects_an_xsd_date_literal() -> None:
 
     assert list(graph.objects(review_uri, URIRef(f"{SCHEMA}datePublished"))) == [
         Literal("2024-03-05", datatype=XSD.date)
+    ]
+
+
+def test_malformed_urls_drop_identically_at_every_projection_site(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    organization = CanonicalOrganization(
+        uri=f"{BASE}/organization/factual",
+        name="Factual",
+        website="https://factual.ro",
+    )
+    malformed = "not a url"
+    review = _review(organization)
+    review.license_url = malformed
+    review.authors = [CanonicalPerson(name="Jane Doe", website=malformed)]
+
+    with caplog.at_level(logging.WARNING):
+        graph = _projected_graph(RDFGenerator(BASE), review)
+
+    review_uri = URIRef(f"{BASE}/{review.uri}")
+    person = CanonicalPerson(name="Jane Doe", website=malformed)
+    person_uri = URIRef(f"{BASE}/{person.uri}")
+
+    assert list(graph.objects(review_uri, URIRef(f"{SCHEMA}license"))) == []
+    assert list(graph.objects(person_uri, URIRef(f"{SCHEMA}url"))) == []
+    assert sorted(record.getMessage() for record in caplog.records) == [
+        f"Dropping unparseable license URL: {malformed}",
+        f"Dropping unparseable person website URL: {malformed}",
     ]
