@@ -526,6 +526,40 @@ class _HostCooldown:
     deferred: int = 0
 
 
+def classify_failure(
+    result: TextExtractionResult,
+    *,
+    retry_policy: RetryPolicy,
+) -> ProcessingResult:
+    """Turn one failed fetch into a stored retryable or permanent result."""
+    error_type = result.error_type or ExtractionErrorType.UNKNOWN
+    if error_type is ExtractionErrorType.HTTP_ERROR:
+        status = result.http_status
+        if status in {401, 403}:
+            category = FailureCategory.ACCESS_BLOCKED
+        elif status in {404, 410} or (
+            status is not None and 400 <= status < 500 and status not in {408, 425, 429}
+        ):
+            category = FailureCategory.PERMANENT
+        else:
+            category = FailureCategory.TRANSIENT
+    else:
+        category = error_type.failure_category
+    failure = ExtractionFailure(
+        failure_category=category,
+        http_status=result.http_status,
+        error_type=error_type.value,
+        error_message=result.error_message,
+        request_attempted=True,
+    )
+    if category is FailureCategory.PERMANENT:
+        return ProcessingResult.permanent_failure(failure.to_payload())
+    return ProcessingResult.retryable(
+        failure.to_payload(),
+        retry_at=retry_policy.next_retry(category, result.retry_at),
+    )
+
+
 class DocumentExtractionService:
     """Extract each active normalized document URL at most once per need."""
 
@@ -644,7 +678,7 @@ class DocumentExtractionService:
                 thread_name_prefix="document-extraction",
             ) as executor:
                 computed = self._compute_many(chunk, executor)
-            self._store(list(zip(chunk, computed, strict=True)))
+            self.store(list(zip(chunk, computed, strict=True)))
             for result in computed:
                 if result.succeeded:
                     summary.succeeded += 1
@@ -728,10 +762,11 @@ class DocumentExtractionService:
             and stored.config_hash == _NO_CONFIG_HASH
         )
 
-    def _store(
+    def store(
         self,
         computed: list[tuple[DocumentTarget, ProcessingResult]],
     ) -> None:
+        """Upsert one row per target, replacing any stored result for its key."""
         if not computed:
             return
         rows: list[tuple[Any, ...]] = []
@@ -875,7 +910,7 @@ class DocumentExtractionService:
                     canonical_url=fetched.canonical_url,
                 ).to_payload()
             )
-        return self._classify_failure(fetched)
+        return classify_failure(fetched, retry_policy=self.retry_policy)
 
     def _fetch(self, url: str) -> TextExtractionResult:
         result = TextExtractionResult(False, error_message="No attempt made")
@@ -887,36 +922,6 @@ class DocumentExtractionService:
                 time.sleep(min(2**attempt, 2))
         time.sleep(self.rate_limit_delay)
         return result
-
-    def _classify_failure(self, result: TextExtractionResult) -> ProcessingResult:
-        error_type = result.error_type or ExtractionErrorType.UNKNOWN
-        if error_type is ExtractionErrorType.HTTP_ERROR:
-            status = result.http_status
-            if status in {401, 403}:
-                category = FailureCategory.ACCESS_BLOCKED
-            elif status in {404, 410} or (
-                status is not None
-                and 400 <= status < 500
-                and status not in {408, 425, 429}
-            ):
-                category = FailureCategory.PERMANENT
-            else:
-                category = FailureCategory.TRANSIENT
-        else:
-            category = error_type.failure_category
-        failure = ExtractionFailure(
-            failure_category=category,
-            http_status=result.http_status,
-            error_type=error_type.value,
-            error_message=result.error_message,
-            request_attempted=True,
-        )
-        if category is FailureCategory.PERMANENT:
-            return ProcessingResult.permanent_failure(failure.to_payload())
-        return ProcessingResult.retryable(
-            failure.to_payload(),
-            retry_at=self.retry_policy.next_retry(category, result.retry_at),
-        )
 
     @staticmethod
     def _cooldown_result(

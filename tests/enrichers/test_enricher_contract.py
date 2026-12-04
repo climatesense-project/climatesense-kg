@@ -130,12 +130,14 @@ def test_semantic_config_changes_the_hash_but_operational_settings_do_not() -> N
     assert baseline.config_hash != semantic_change.config_hash
 
 
-@pytest.mark.parametrize("kwargs", [{"batch_size": 0}, {"max_workers": 0}])
-def test_constructor_rejects_non_positive_operational_settings(
-    kwargs: dict[str, int],
-) -> None:
+def test_constructor_rejects_a_non_positive_batch_size() -> None:
     with pytest.raises(ValueError, match="must be positive"):
-        _FixtureEnricher(**kwargs)
+        _FixtureEnricher(batch_size=0)
+
+
+def test_constructor_rejects_a_non_positive_worker_count() -> None:
+    with pytest.raises(ValueError, match="must be positive"):
+        _FixtureEnricher(max_workers=0)
 
 
 def test_is_available_treats_a_probe_failure_as_unavailability() -> None:
@@ -155,6 +157,10 @@ def test_probe_default_fails_loudly() -> None:
         _FixtureEnricher().is_available()
 
 
+_LINKER_TYPES = (
+    type[RefinedEnricher] | type[DBpediaSpotlightEnricher] | type[OpenTapiocaEnricher]
+)
+
 _LINKERS = [
     pytest.param(RefinedEnricher, id="refined"),
     pytest.param(DBpediaSpotlightEnricher, id="dbpedia_spotlight"),
@@ -164,7 +170,7 @@ _LINKERS = [
 
 @pytest.mark.parametrize("linker", _LINKERS)
 def test_linker_groups_claim_subjects_by_claim_uri(
-    linker: type[Enricher], make_review
+    linker: _LINKER_TYPES, make_review
 ) -> None:
     enricher = linker(target="claim")
     reviews = [make_review(), make_review()]
@@ -178,7 +184,7 @@ def test_linker_groups_claim_subjects_by_claim_uri(
 
 @pytest.mark.parametrize("linker", _LINKERS)
 def test_linker_groups_review_subjects_by_exact_body(
-    linker: type[Enricher], make_review
+    linker: _LINKER_TYPES, make_review
 ) -> None:
     enricher = linker(target="review")
     reviews = [
@@ -194,7 +200,7 @@ def test_linker_groups_review_subjects_by_exact_body(
 
 @pytest.mark.parametrize("linker", _LINKERS)
 def test_linker_operational_settings_do_not_change_the_config_hash(
-    linker: type[Enricher],
+    linker: _LINKER_TYPES,
 ) -> None:
     baseline = linker(target="claim")
     operational_change = linker(target="claim", timeout=999, max_workers=8)

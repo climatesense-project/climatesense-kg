@@ -13,6 +13,8 @@ import gzip
 from importlib.resources import files
 import os
 from pathlib import Path
+import threading
+from threading import Lock
 from typing import LiteralString, cast
 from unittest.mock import Mock
 from urllib.parse import urlparse
@@ -23,6 +25,7 @@ import pytest
 from rdflib import Graph, URIRef
 from rdflib.namespace import OWL, RDF
 
+from climatesense_kg import extraction
 from climatesense_kg.config.organizations import (
     ORGANIZATION_CATALOG_PATH,
     OrganizationCatalog,
@@ -42,15 +45,17 @@ from climatesense_kg.export import RdfExporter
 from climatesense_kg.extraction import (
     DocumentExtractionService,
     DocumentTarget,
+    ExtractionErrorType,
     ExtractionFailure,
     ExtractionSuccess,
     FailureCategory,
+    TextExtractionResult,
 )
 from climatesense_kg.identity import IdentityService, IdentitySummary
 from climatesense_kg.identity import repository as identity_repository
 from climatesense_kg.identity.repository import IdentityRepository
 from climatesense_kg.ingestion import IngestionService
-from climatesense_kg.processing import ProcessingResult, StageSummary
+from climatesense_kg.processing import ProcessingResult
 from climatesense_kg.projection import ReviewProjectionReader
 from climatesense_kg.rdf_generation import RDFGenerator
 from climatesense_kg.utils.text_processing import normalize_document_url
@@ -419,9 +424,7 @@ def _extract(
     url = record.document.observed_url
     key = normalize_document_url(url)
     assert key is not None
-    DocumentExtractionService(database.pool)._store(
-        [(DocumentTarget(key, url), result)]
-    )
+    DocumentExtractionService(database.pool).store([(DocumentTarget(key, url), result)])
 
 
 def _project(reader: ReviewProjectionReader) -> list[CanonicalClaimReview]:
@@ -878,81 +881,69 @@ def test_permanent_enrichment_failure_is_retained_until_forced(
 
 def test_extraction_reuse_retry_retention_and_ignore_cache(
     database: Database,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     record = _records()[0]
     _install(database, [record], batch_size=1)
-    key = normalize_document_url(record.document.observed_url)
-    assert key is not None
-    target = DocumentTarget(key, record.document.observed_url)
     service = DocumentExtractionService(
         database.pool,
         batch_size=1,
         max_workers=1,
         rate_limit_delay=0,
     )
-    success = ProcessingResult.success(
-        ExtractionSuccess(
-            content="Extracted document body",
-            final_url=record.document.observed_url,
-            canonical_url=None,
-        ).to_payload()
-    )
-    service._compute_many = Mock(
-        side_effect=lambda targets, _executor: [success] * len(targets)
-    )
+    fetches: list[str] = []
 
-    computed = service.run()
-    cached = service.run()
+    def extract(result: TextExtractionResult) -> None:
+        def fetch(url: str, **_options: object) -> TextExtractionResult:
+            fetches.append(url)
+            return result
 
-    assert computed.succeeded == 1
-    assert cached.cached == 1
-    assert service._compute_many.call_count == 1
+        monkeypatch.setattr(extraction, "fetch_and_extract_text", fetch)
 
-    service._store(
-        [
-            (
-                target,
-                ProcessingResult.retryable(
-                    ExtractionFailure(
-                        failure_category=FailureCategory.TRANSIENT,
-                        http_status=None,
-                        error_type="timeout",
-                        error_message="later",
-                        request_attempted=True,
-                    ).to_payload(),
-                    retry_at=datetime.now(UTC) + timedelta(hours=1),
-                ),
-            )
-        ]
+    success = TextExtractionResult(
+        True,
+        content="Extracted document body",
+        final_url=record.document.observed_url,
     )
+    extract(success)
+    assert service.run().succeeded == 1
+    assert service.run().cached == 1
+
+    extract(
+        TextExtractionResult(
+            False,
+            error_type=ExtractionErrorType.HTTP_ERROR,
+            http_status=429,
+            retry_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    assert service.run(ignore_cache=True).retryable_failures == 1
     deferred = service.run()
     assert deferred.retryable_failures == 1
-    assert service._compute_many.call_count == 1
+    assert deferred.missing == 1
 
-    service._store(
-        [
-            (
-                target,
-                ProcessingResult.permanent_failure(
-                    ExtractionFailure(
-                        failure_category=FailureCategory.PERMANENT,
-                        http_status=None,
-                        error_type="unsupported",
-                        error_message="gone",
-                        request_attempted=True,
-                    ).to_payload()
-                ),
-            )
-        ]
+    extract(
+        TextExtractionResult(
+            False,
+            error_type=ExtractionErrorType.HTTP_ERROR,
+            http_status=404,
+        )
     )
+    assert service.run(ignore_cache=True).permanent_failures == 1
     retained = service.run()
-    forced = service.run(ignore_cache=True)
     assert retained.permanent_failures == 1
+
+    extract(success)
+    forced = service.run(ignore_cache=True)
     assert forced.succeeded == 1
-    assert service._compute_many.call_count == 2
+
+    assert len(fetches) == 4
 
 
-def test_extraction_batches_distribute_hosts(database: Database) -> None:
+def test_extraction_batches_distribute_hosts(
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     records = [
         _record(
             f"same-{index}",
@@ -984,7 +975,30 @@ def test_extraction_batches_distribute_hosts(database: Database) -> None:
     finally:
         database.finish_run(run, status="complete")
 
-    batches: list[list[DocumentTarget]] = []
+    active: dict[str, int] = {}
+    in_flight = 0
+    max_active_per_host = 0
+    max_active_overall = 0
+    enough_parallelism = threading.Event()
+    lock = Lock()
+
+    def fetch(url: str, **_options: object) -> TextExtractionResult:
+        nonlocal max_active_per_host, max_active_overall, in_flight
+        host = urlparse(url).hostname or ""
+        with lock:
+            active[host] = active.get(host, 0) + 1
+            in_flight += 1
+            max_active_per_host = max(max_active_per_host, active[host])
+            max_active_overall = max(max_active_overall, in_flight)
+            if in_flight >= 32:
+                enough_parallelism.set()
+        enough_parallelism.wait(timeout=5)
+        with lock:
+            active[host] -= 1
+            in_flight -= 1
+        return TextExtractionResult(True, content="body", final_url=url)
+
+    monkeypatch.setattr(extraction, "fetch_and_extract_text", fetch)
     service = DocumentExtractionService(
         database.pool,
         batch_size=32,
@@ -992,17 +1006,12 @@ def test_extraction_batches_distribute_hosts(database: Database) -> None:
         rate_limit_delay=0,
         progress_interval_seconds=0,
     )
-    service._restore_due = Mock(
-        side_effect=lambda targets, **_options: (
-            batches.append(targets) or StageSummary(service.name),
-            [],
-        )
-    )
 
-    service.run()
+    summary = service.run()
 
-    first_hosts = {urlparse(target.url).hostname for target in batches[0]}
-    assert len(first_hosts) >= 8
+    assert summary.succeeded == 256
+    assert max_active_per_host == 1
+    assert max_active_overall == 32
 
 
 def test_abandoned_run_is_recovered_and_concurrent_writer_is_rejected(

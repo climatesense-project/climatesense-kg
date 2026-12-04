@@ -8,7 +8,6 @@ import requests
 
 from climatesense_kg import USER_AGENT
 from climatesense_kg.extraction import (
-    DocumentExtractionService,
     ExtractionErrorType,
     ExtractionFailure,
     ExtractionSuccess,
@@ -17,31 +16,27 @@ from climatesense_kg.extraction import (
     StoredExtraction,
     TextExtractionResult,
     _document_headers_for_url,
+    classify_failure,
     fetch_and_extract_text,
 )
 from climatesense_kg.processing import ResultStatus
 
-
-def _service() -> DocumentExtractionService:
-    return DocumentExtractionService(
-        Mock(),
-        rate_limit_delay=0,
-        retry_policy=RetryPolicy(
-            transient_delay=timedelta(hours=1),
-            blocked_delay=timedelta(days=30),
-            dns_delay=timedelta(days=7),
-            content_delay=timedelta(days=30),
-        ),
-    )
+_RETRY_POLICY = RetryPolicy(
+    transient_delay=timedelta(hours=1),
+    blocked_delay=timedelta(days=30),
+    dns_delay=timedelta(days=7),
+    content_delay=timedelta(days=30),
+)
 
 
 def test_forbidden_response_is_deferred_as_access_blocked() -> None:
-    result = _service()._classify_failure(
+    result = classify_failure(
         TextExtractionResult(
             False,
             error_type=ExtractionErrorType.HTTP_ERROR,
             http_status=403,
         ),
+        retry_policy=_RETRY_POLICY,
     )
 
     assert result.status is ResultStatus.RETRYABLE_FAILURE
@@ -50,12 +45,13 @@ def test_forbidden_response_is_deferred_as_access_blocked() -> None:
 
 
 def test_dead_link_is_a_permanent_failure() -> None:
-    result = _service()._classify_failure(
+    result = classify_failure(
         TextExtractionResult(
             False,
             error_type=ExtractionErrorType.HTTP_ERROR,
             http_status=404,
         ),
+        retry_policy=_RETRY_POLICY,
     )
 
     assert result.status is ResultStatus.PERMANENT_FAILURE
@@ -64,13 +60,14 @@ def test_dead_link_is_a_permanent_failure() -> None:
 
 def test_server_retry_time_takes_precedence_over_local_cooldown() -> None:
     retry_at = datetime.now(UTC) + timedelta(hours=4)
-    result = _service()._classify_failure(
+    result = classify_failure(
         TextExtractionResult(
             False,
             error_type=ExtractionErrorType.HTTP_ERROR,
             http_status=429,
             retry_at=retry_at,
         ),
+        retry_policy=_RETRY_POLICY,
     )
 
     assert result.retry_at == retry_at
@@ -85,8 +82,9 @@ def test_classification_and_retryability_come_from_one_table(
     The category declared on the member is the only table a new error type
     touches: these assertions all derive from it.
     """
-    result = _service()._classify_failure(
-        TextExtractionResult(False, error_type=error_type)
+    result = classify_failure(
+        TextExtractionResult(False, error_type=error_type),
+        retry_policy=_RETRY_POLICY,
     )
 
     if error_type is ExtractionErrorType.HTTP_ERROR:

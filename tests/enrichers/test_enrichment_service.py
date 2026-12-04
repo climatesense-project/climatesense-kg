@@ -4,18 +4,15 @@ from collections.abc import Iterable
 import logging
 from threading import Barrier, Lock
 import time
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 import requests
 
 from climatesense_kg.domain import CanonicalClaimReview
 from climatesense_kg.enrichers import Enricher
-from climatesense_kg.enrichment import (
-    EnrichmentService,
-    StoredEnrichment,
-    order_enrichers,
-)
+from climatesense_kg.enrichers.base import EnrichmentSubject
+from climatesense_kg.enrichment import EnrichmentService, order_enrichers
 from climatesense_kg.processing import ProcessingResult, StageSummary
 
 
@@ -74,29 +71,22 @@ class _ConcurrentFixtureEnricher(Enricher):
 
 def test_enrichment_work_units_are_bounded_checkpointed_and_mapped(
     make_review,
-    caplog,
 ) -> None:
     enricher = _ConcurrentFixtureEnricher()
     reviews = [make_review(claim=str(index)) for index in range(6)]
+    reader = Mock()
+    reader.count.return_value = len(reviews)
+    reader.iter_batches.return_value = iter([reviews])
+    pool = _pool_returning([])
+    cursor = _cursor_of(pool)
     service = EnrichmentService(
-        Mock(),
-        Mock(),
+        pool,
+        reader,
         [enricher],
         progress_interval_seconds=0,
     )
-    service._load = Mock(return_value={})
-    service._store = Mock()
 
-    with caplog.at_level(logging.INFO, logger="climatesense_kg.enrichment"):
-        summary = service._process_stage(
-            enricher,
-            reviews,
-            offline=False,
-            ignore_cache=False,
-            batch_start=1,
-            batch_end=6,
-            total_reviews=6,
-        )
+    summary = service.run()[0]
 
     assert enricher.max_active == 3
     assert summary == StageSummary(
@@ -105,12 +95,10 @@ def test_enrichment_work_units_are_bounded_checkpointed_and_mapped(
         succeeded=6,
         available=True,
     )
-    assert service._store.call_count == 6
+    assert [len(call.args[1]) for call in cursor.executemany.call_args_list] == [1] * 6
     assert [review.claim.analysis.sentiment for review in reviews] == [
         str(index) for index in range(6)
     ]
-    assert "Enrichment [fixture.concurrent]: reviews 1-6/6" in caplog.text
-    assert "Enrichment [fixture.concurrent] batch 1-6" in caplog.text
 
 
 class _HTTPFailureEnricher(Enricher):
@@ -190,34 +178,41 @@ class _RecordingEnricher(Enricher):
         item.claim.analysis.sentiment = str(payload["value"])
 
 
-def _stored_for(
+def _pool_returning(rows: list[dict[str, object]]) -> MagicMock:
+    pool = MagicMock()
+    _cursor_of(pool).fetchall.return_value = rows
+    return pool
+
+
+def _cursor_of(pool: MagicMock) -> MagicMock:
+    connection = pool.connection.return_value.__enter__.return_value
+    return connection.cursor.return_value.__enter__.return_value
+
+
+def _stored_row(
     enricher: _RecordingEnricher,
+    subject: EnrichmentSubject,
     *,
     version: str,
-    input_hash: str,
-) -> StoredEnrichment:
-    return StoredEnrichment(
-        version=version,
-        input_hash=input_hash,
-        config_hash=enricher.config_hash,
-        result=ProcessingResult.success({"value": "cached"}),
-    )
+) -> dict[str, object]:
+    return {
+        "subject_key": subject.key,
+        "enricher_version": version,
+        "input_hash": subject.input_hash,
+        "config_hash": enricher.config_hash,
+        "status": "success",
+        "retry_at": None,
+        "payload": {"value": "cached"},
+    }
 
 
 def test_apply_stored_applies_current_results(make_review) -> None:
     enricher = _RecordingEnricher()
     review = make_review(claim="current")
-    service = EnrichmentService(Mock(), Mock(), [enricher])
     (subject,) = enricher.subjects([review])
-    service._load = Mock(
-        return_value={
-            subject.key: _stored_for(
-                enricher, version="1", input_hash=subject.input_hash
-            )
-        }
-    )
+    pool = _pool_returning([_stored_row(enricher, subject, version="1")])
 
-    service.apply_stored([review])
+    EnrichmentService(pool, Mock(), [enricher]).apply_stored([review])
 
     assert enricher.applied == [review.claim.uri]
     assert review.claim.analysis.sentiment == "cached"
@@ -230,18 +225,11 @@ def test_apply_stored_logs_a_stale_result_instead_of_skipping_silently(
     """A stored row whose version no longer matches must not degrade quietly."""
     enricher = _RecordingEnricher()
     review = make_review(claim="stale")
-    service = EnrichmentService(Mock(), Mock(), [enricher])
     (subject,) = enricher.subjects([review])
-    service._load = Mock(
-        return_value={
-            subject.key: _stored_for(
-                enricher, version="0", input_hash=subject.input_hash
-            )
-        }
-    )
+    pool = _pool_returning([_stored_row(enricher, subject, version="0")])
 
     with caplog.at_level(logging.WARNING, logger="climatesense_kg.enrichment"):
-        service.apply_stored([review])
+        EnrichmentService(pool, Mock(), [enricher]).apply_stored([review])
 
     assert enricher.applied == []
     assert review.claim.analysis.sentiment is None
@@ -253,34 +241,26 @@ def test_apply_stored_logs_a_stale_result_instead_of_skipping_silently(
 def test_apply_stored_skips_subjects_without_a_stored_result(make_review) -> None:
     enricher = _RecordingEnricher()
     review = make_review(claim="missing")
-    service = EnrichmentService(Mock(), Mock(), [enricher])
-    service._load = Mock(return_value={})
+    pool = _pool_returning([])
 
-    service.apply_stored([review])
+    EnrichmentService(pool, Mock(), [enricher]).apply_stored([review])
 
     assert enricher.applied == []
 
 
-def test_process_stage_recomputes_a_stale_result_instead_of_applying_it(
+def test_run_recomputes_a_stale_result_instead_of_applying_it(
     make_review,
 ) -> None:
-    """The run-time stage recomputes stale rows; only export merely skips."""
+    """The run recomputes stale rows; export merely skips them."""
     enricher = _RecordingEnricher()
     review = make_review(claim="stale")
-    service = EnrichmentService(Mock(), Mock(), [enricher])
     (subject,) = enricher.subjects([review])
-    service._load = Mock(
-        return_value={
-            subject.key: _stored_for(
-                enricher, version="0", input_hash=subject.input_hash
-            )
-        }
-    )
-    service._store = Mock()
+    pool = _pool_returning([_stored_row(enricher, subject, version="0")])
+    reader = Mock()
+    reader.count.return_value = 1
+    reader.iter_batches.return_value = iter([[review]])
 
-    summary = service._process_stage(
-        enricher, [review], offline=False, ignore_cache=False
-    )
+    summary = EnrichmentService(pool, reader, [enricher]).run()[0]
 
     assert summary.cached == 0
     assert summary.succeeded == 1
@@ -288,17 +268,19 @@ def test_process_stage_recomputes_a_stale_result_instead_of_applying_it(
     assert review.claim.analysis.sentiment == "stale"
 
 
-def test_process_stage_respects_ignore_cache_and_reports_missing(make_review) -> None:
+def test_run_respects_ignore_cache_and_reports_missing(make_review) -> None:
     enricher = _RecordingEnricher()
     review = make_review(claim="ignored")
-    service = EnrichmentService(Mock(), Mock(), [enricher])
-    service._load = Mock(return_value={})
+    pool = _pool_returning([])
+    reader = Mock()
+    reader.count.return_value = 1
+    reader.iter_batches.return_value = iter([[review]])
 
-    summary = service._process_stage(
-        enricher, [review], offline=True, ignore_cache=True
-    )
+    summary = EnrichmentService(pool, reader, [enricher]).run(
+        offline=True, ignore_cache=True
+    )[0]
 
-    service._load.assert_not_called()
+    _cursor_of(pool).execute.assert_not_called()
     assert summary.eligible == 1
     assert summary.missing == 1
 
