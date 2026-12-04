@@ -14,14 +14,21 @@ def _build_default_dsn() -> str:
     if env_dsn:
         return env_dsn
 
-    required_vars = {
-        "POSTGRES_HOST": os.getenv("POSTGRES_HOST"),
-        "POSTGRES_PORT": os.getenv("POSTGRES_PORT"),
-        "POSTGRES_DB": os.getenv("POSTGRES_DB"),
-        "POSTGRES_USER": os.getenv("POSTGRES_USER"),
-        "POSTGRES_PASSWORD": os.getenv("POSTGRES_PASSWORD"),
-    }
-    missing = [k for k, v in required_vars.items() if not v]
+    values: dict[str, str] = {}
+    missing = []
+    for name in (
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+    ):
+        value = os.getenv(name)
+        if not value:
+            missing.append(name)
+        else:
+            values[name] = value
+
     if missing:
         raise RuntimeError(
             f"Missing required environment variables: {', '.join(missing)}"
@@ -29,11 +36,11 @@ def _build_default_dsn() -> str:
 
     return URL.create(
         drivername="postgresql+asyncpg",
-        username=required_vars["POSTGRES_USER"],
-        password=required_vars["POSTGRES_PASSWORD"],
-        host=required_vars["POSTGRES_HOST"],
-        port=int(required_vars["POSTGRES_PORT"]),
-        database=required_vars["POSTGRES_DB"],
+        username=values["POSTGRES_USER"],
+        password=values["POSTGRES_PASSWORD"],
+        host=values["POSTGRES_HOST"],
+        port=int(values["POSTGRES_PORT"]),
+        database=values["POSTGRES_DB"],
     ).render_as_string(hide_password=False)
 
 

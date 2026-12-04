@@ -1,7 +1,7 @@
 # Ruff configuration file
 line-length = 88
 target-version = "py311"
-src = ["src", "tests"]
+src = ["src", "tests", "services"]
 
 [lint]
 select = [
@@ -17,7 +17,7 @@ select = [
 ]
 
 ignore = [
-    "E501",  # line too long, handled by black
+    "E501",  # line too long; line length is ruff format's job
     "B008",  # do not perform function calls in argument defaults
     "C901",  # too complex
     "RUF012", # Mutable class attributes should be annotated with `typing.ClassVar`
@@ -28,5 +28,5 @@ ignore = [
 "tests/**/*.py" = ["S101"]  # Don't warn about assert False
 
 [lint.isort]
-known-first-party = ["climatesense_kg"]
+known-first-party = ["climatesense_kg", "analytics_api"]
 force-sort-within-sections = true

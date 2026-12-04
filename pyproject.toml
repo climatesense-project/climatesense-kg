@@ -59,4 +59,4 @@ include = ["src/climatesense_kg"]
 "src/climatesense_kg" = "climatesense_kg"
 
 [tool.ty.src]
-include = ["src", "tests"]
+include = ["src", "tests", "services"]
