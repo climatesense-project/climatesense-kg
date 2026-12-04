@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 import json
 from typing import Any
-from urllib.parse import urlparse
 
 from ..domain import (
     CanonicalClaim,
@@ -50,7 +49,7 @@ class EuroClimateCheckProcessor(BaseProcessor):
 
         organization = OrganizationReference(
             name=item.get("source", ""),
-            website=self._extract_website_from_url(item.get("url", "")),
+            website=item.get("url", ""),
             language=item.get("language", ""),
         )
 
@@ -68,17 +67,6 @@ class EuroClimateCheckProcessor(BaseProcessor):
             language=item.get("language", ""),
             rating=rating,
         )
-
-    def _extract_website_from_url(self, url: str) -> str:
-        """Extract website root URL from article URL."""
-        if not url:
-            return ""
-
-        try:
-            parsed = urlparse(url)
-            return f"{parsed.scheme}://{parsed.netloc}"
-        except Exception:
-            return ""
 
     def _validate_item(self, item: dict[str, Any]) -> tuple[bool, list[str]]:
         """Validate a EuroClimateCheck item and return validation errors."""

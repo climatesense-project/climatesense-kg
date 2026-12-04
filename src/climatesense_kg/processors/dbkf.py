@@ -3,7 +3,6 @@
 from collections.abc import Iterator
 import json
 from typing import Any
-from urllib.parse import urlparse
 
 from ..domain import CanonicalClaim, OrganizationReference, SourceReviewRecord
 from ..utils.dates import to_iso_date
@@ -53,12 +52,9 @@ class DbkfProcessor(BaseProcessor):
         )
 
         publisher = item.get("publisher", {})
-        organization_url = self._extract_website_from_url(item.get("externalUrl", ""))
-        if not organization_url:
-            raise ValueError("DBKF item requires an external organization URL")
         organization = OrganizationReference(
             name=publisher.get("name", ""),
-            website=organization_url,
+            website=item.get("externalUrl", ""),
             language=self._get_primary_language(item.get("language", [])),
         )
 
@@ -75,17 +71,6 @@ class DbkfProcessor(BaseProcessor):
             language=self._get_primary_language(item.get("language", [])),
             review_text=review_text if review_text else None,
         )
-
-    def _extract_website_from_url(self, url: str) -> str | None:
-        """Extract website root URL from article URL."""
-        if not url:
-            return None
-
-        try:
-            parsed = urlparse(url)
-            return f"{parsed.scheme}://{parsed.netloc}"
-        except Exception:
-            return None
 
     def _get_primary_language(self, languages: list[str] | str) -> str | None:
         """Get primary language from language list or string."""
