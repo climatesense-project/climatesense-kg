@@ -26,7 +26,7 @@ import {
   useKgEntities,
   useKgTripleStats,
 } from "@/lib/hooks";
-import type { EntityMentionCount } from "@/lib/hooks";
+import type { EntityMentionCount, FactorDistributionItem } from "@/lib/hooks";
 
 export default function KnowledgeGraphPage() {
   const { data: tripleStats, loading: tripleLoading } = useKgTripleStats();
@@ -43,34 +43,21 @@ export default function KnowledgeGraphPage() {
   const totalTriples =
     tripleStats?.reduce((acc, row) => acc + row.triple_count, 0) ?? 0;
   const namedGraphs = tripleStats?.length ?? 0;
-  const sentimentItems = claimFactors?.sentiment ?? [];
-  const leaningItems = claimFactors?.political_leaning ?? [];
-  const climateRelatedData = claimFactors?.climate_related ?? [];
-  const emotionItems = claimFactors?.emotion ?? [];
-  const tropeItems = claimFactors?.tropes ?? [];
-  const persuasionItems = claimFactors?.persuasion_techniques ?? [];
-  const mentionedItems = claimFactors?.conspiracies_mentioned ?? [];
-  const promotedItems = claimFactors?.conspiracies_promoted ?? [];
 
-  const sentimentTotal = sentimentItems.reduce(
-    (acc, item) => acc + item.count,
-    0
+  const tripleItems: FactorDistributionItem[] = (tripleStats ?? []).map(
+    (row) => ({
+      value: row.graph ?? "default",
+      label: row.graph ?? "default",
+      count: row.triple_count,
+    })
   );
-  const leaningTotal = leaningItems.reduce((acc, item) => acc + item.count, 0);
-  const climateRelatedTotal = climateRelatedData.reduce(
-    (acc, item) => acc + item.count,
-    0
+  const classItems: FactorDistributionItem[] = (classDistribution ?? []).map(
+    (row) => ({
+      value: row.class_uri ?? "unknown",
+      label: row.class_uri ?? "unknown",
+      count: row.count,
+    })
   );
-  const emotionMax = emotionItems.length > 0 ? emotionItems[0].count : 0;
-  const tropeMax = tropeItems.length > 0 ? tropeItems[0].count : 0;
-  const persuasionMax =
-    persuasionItems.length > 0 ? persuasionItems[0].count : 0;
-  const mentionedMax = mentionedItems.length > 0 ? mentionedItems[0].count : 0;
-  const promotedMax = promotedItems.length > 0 ? promotedItems[0].count : 0;
-  const conspiracyFactors =
-    mentionedItems.length > 0 || promotedItems.length > 0
-      ? claimFactors
-      : null;
 
   return (
     <div className="space-y-6">
@@ -156,201 +143,54 @@ export default function KnowledgeGraphPage() {
       </div>
 
       <section className="grid gap-4 lg:grid-cols-3">
-        <Card>
-          <CardHeader>
-            <CardTitle>Claim sentiment split</CardTitle>
-            <CardDescription>
-              Distribution of sentiment-enriched claims
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : sentimentItems.length > 0 ? (
-              sentimentItems.map((item) => (
-                <MetricProgress
-                  key={item.value}
-                  label={`${item.label} (${item.count.toLocaleString()})`}
-                  value={item.count}
-                  max={sentimentTotal || 1}
-                  showRatio
-                />
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No sentiment enrichment data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Political leaning split</CardTitle>
-            <CardDescription>
-              Claims grouped by inferred political leaning
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : leaningItems.length > 0 ? (
-              leaningItems.map((item) => (
-                <MetricProgress
-                  key={item.value}
-                  label={`${item.label} (${item.count.toLocaleString()})`}
-                  value={item.count}
-                  max={leaningTotal || 1}
-                  showRatio
-                />
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No political leaning data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Climate relatedness</CardTitle>
-            <CardDescription>
-              Claims flagged by the climate relevance classifier
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : climateRelatedData.length > 0 ? (
-              climateRelatedData.map((item) => (
-                <MetricProgress
-                  key={item.value}
-                  label={`${item.label} (${item.count.toLocaleString()})`}
-                  value={item.count}
-                  max={climateRelatedTotal || 1}
-                  showRatio
-                />
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No climate relatedness data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <DistributionCard
+          title="Claim sentiment split"
+          description="Distribution of sentiment-enriched claims"
+          items={claimFactors?.sentiment ?? []}
+          loading={factorsLoading}
+          emptyText="No sentiment enrichment data available."
+        />
+        <DistributionCard
+          title="Political leaning split"
+          description="Claims grouped by inferred political leaning"
+          items={claimFactors?.political_leaning ?? []}
+          loading={factorsLoading}
+          emptyText="No political leaning data available."
+        />
+        <DistributionCard
+          title="Climate relatedness"
+          description="Claims flagged by the climate relevance classifier"
+          items={claimFactors?.climate_related ?? []}
+          loading={factorsLoading}
+          emptyText="No climate relatedness data available."
+        />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Triple volume by graph</CardTitle>
-            <CardDescription>
-              Top named graphs ranked by triple count
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {tripleLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : tripleStats && tripleStats.length > 0 ? (
-              tripleStats.map((row) => (
-                <div key={row.graph ?? "default"} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span className="truncate" title={row.graph ?? "default"}>
-                      {row.graph ?? "default"}
-                    </span>
-                    <span className="font-medium">
-                      {row.triple_count.toLocaleString()}
-                    </span>
-                  </div>
-                  <MetricProgress
-                    value={row.triple_count}
-                    max={totalTriples}
-                    showRatio
-                  />
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No triple statistics available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Class distribution</CardTitle>
-            <CardDescription>
-              Most frequent RDF classes in the KG
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {classLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : classDistribution && classDistribution.length > 0 ? (
-              classDistribution.slice(0, 10).map((row) => (
-                <div key={row.class_uri ?? "unknown"} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span
-                      className="truncate"
-                      title={row.class_uri ?? "unknown"}
-                    >
-                      {row.class_uri ?? "unknown"}
-                    </span>
-                    <span className="font-medium">
-                      {row.count.toLocaleString()}
-                    </span>
-                  </div>
-                  <MetricProgress
-                    value={row.count}
-                    max={classDistribution[0]?.count ?? 1}
-                  />
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No class data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <DistributionCard
+          title="Triple volume by graph"
+          description="Top named graphs ranked by triple count"
+          items={tripleItems}
+          loading={tripleLoading}
+          emptyText="No triple statistics available."
+        />
+        <DistributionCard
+          title="Class distribution"
+          description="Most frequent RDF classes in the KG"
+          items={classItems}
+          loading={classLoading}
+          emptyText="No class data available."
+        />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Top emotions</CardTitle>
-            <CardDescription>
-              Most common emotion assignments from enrichment
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : emotionItems.length > 0 ? (
-              emotionItems.slice(0, 10).map((item) => (
-                <div key={item.value} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span>{item.label}</span>
-                    <span className="font-medium">
-                      {item.count.toLocaleString()}
-                    </span>
-                  </div>
-                  <MetricProgress
-                    value={item.count}
-                    max={emotionMax || 1}
-                  />
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No emotion data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
+        <DistributionCard
+          title="Top emotions"
+          description="Most common emotion assignments from enrichment"
+          items={claimFactors?.emotion ?? []}
+          loading={factorsLoading}
+          emptyText="No emotion data available."
+        />
         <Card>
           <CardHeader>
             <CardTitle>Conspiracy references</CardTitle>
@@ -359,132 +199,43 @@ export default function KnowledgeGraphPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {factorsLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : conspiracyFactors ? (
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <h4 className="text-sm font-medium">Mentioned</h4>
-                  {mentionedItems.length > 0 ? (
-                    mentionedItems.slice(0, 10)
-                      .map((item) => (
-                        <div key={`mentioned-${item.value}`} className="space-y-1">
-                          <div className="flex items-center justify-between text-sm">
-                            <span>{item.label}</span>
-                            <span className="font-medium">
-                              {item.count.toLocaleString()}
-                            </span>
-                          </div>
-                          <MetricProgress
-                            value={item.count}
-                            max={mentionedMax || 1}
-                          />
-                        </div>
-                      ))
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      No conspiracies mentioned.
-                    </p>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <h4 className="text-sm font-medium">Promoted</h4>
-                  {promotedItems.length > 0 ? (
-                    promotedItems.slice(0, 10)
-                      .map((item) => (
-                        <div key={`promoted-${item.value}`} className="space-y-1">
-                          <div className="flex items-center justify-between text-sm">
-                            <span>{item.label}</span>
-                            <span className="font-medium">
-                              {item.count.toLocaleString()}
-                            </span>
-                          </div>
-                          <MetricProgress
-                            value={item.count}
-                            max={promotedMax || 1}
-                          />
-                        </div>
-                      ))
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      No conspiracies promoted.
-                    </p>
-                  )}
-                </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <h4 className="text-sm font-medium">Mentioned</h4>
+                <DistributionList
+                  items={claimFactors?.conspiracies_mentioned ?? []}
+                  loading={factorsLoading}
+                  emptyText="No conspiracies mentioned."
+                />
               </div>
-            ) : claimFactors ? (
-              <p className="text-sm text-muted-foreground">
-                No conspiracy enrichment data available.
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Conspiracy enrichment results unavailable.
-              </p>
-            )}
+              <div className="space-y-2">
+                <h4 className="text-sm font-medium">Promoted</h4>
+                <DistributionList
+                  items={claimFactors?.conspiracies_promoted ?? []}
+                  loading={factorsLoading}
+                  emptyText="No conspiracies promoted."
+                />
+              </div>
+            </div>
           </CardContent>
         </Card>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Top tropes</CardTitle>
-            <CardDescription>
-              Most common narrative tropes detected in claims
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : tropeItems.length > 0 ? (
-              tropeItems.slice(0, 10).map((item) => (
-                <div key={item.value} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span>{item.label}</span>
-                    <span className="font-medium">
-                      {item.count.toLocaleString()}
-                    </span>
-                  </div>
-                  <MetricProgress value={item.count} max={tropeMax || 1} />
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No trope enrichment data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Persuasion techniques</CardTitle>
-            <CardDescription>
-              Detected persuasive techniques within claim language
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {factorsLoading ? (
-              <Skeleton className="h-48 w-full" />
-            ) : persuasionItems.length > 0 ? (
-              persuasionItems.slice(0, 10).map((item) => (
-                <div key={item.value} className="space-y-1">
-                  <div className="flex items-center justify-between text-sm">
-                    <span>{item.label}</span>
-                    <span className="font-medium">
-                      {item.count.toLocaleString()}
-                    </span>
-                  </div>
-                  <MetricProgress value={item.count} max={persuasionMax || 1} />
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No persuasion technique data available.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+        <DistributionCard
+          title="Top tropes"
+          description="Most common narrative tropes detected in claims"
+          items={claimFactors?.tropes ?? []}
+          loading={factorsLoading}
+          emptyText="No trope enrichment data available."
+        />
+        <DistributionCard
+          title="Persuasion techniques"
+          description="Detected persuasive techniques within claim language"
+          items={claimFactors?.persuasion_techniques ?? []}
+          loading={factorsLoading}
+          emptyText="No persuasion technique data available."
+        />
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -502,6 +253,75 @@ export default function KnowledgeGraphPage() {
         />
       </section>
     </div>
+  );
+}
+
+function DistributionList({
+  items,
+  loading,
+  emptyText,
+  limit = 10,
+}: {
+  items: FactorDistributionItem[];
+  loading: boolean;
+  emptyText: string;
+  limit?: number;
+}) {
+  const max = items[0]?.count || 1;
+
+  if (loading) {
+    return <Skeleton className="h-48 w-full" />;
+  }
+  if (items.length === 0) {
+    return <p className="text-sm text-muted-foreground">{emptyText}</p>;
+  }
+  return (
+    <>
+      {items.slice(0, limit).map((item) => (
+        <div key={item.value} className="space-y-1">
+          <div className="flex items-center justify-between text-sm">
+            <span className="truncate" title={item.label}>
+              {item.label}
+            </span>
+            <span className="font-medium">{item.count.toLocaleString()}</span>
+          </div>
+          <MetricProgress value={item.count} max={max} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function DistributionCard({
+  title,
+  description,
+  items,
+  loading,
+  emptyText,
+  limit = 10,
+}: {
+  title: string;
+  description: string;
+  items: FactorDistributionItem[];
+  loading: boolean;
+  emptyText: string;
+  limit?: number;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <DistributionList
+          items={items}
+          loading={loading}
+          emptyText={emptyText}
+          limit={limit}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
