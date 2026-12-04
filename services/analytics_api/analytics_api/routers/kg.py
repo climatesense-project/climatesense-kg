@@ -36,9 +36,7 @@ def _format_factor_label(value: str, category: str | None = None) -> str:
 async def triple_volume() -> list[GraphTripleCount]:
     rows = await sparql_select_async(SPARQL_QUERIES["triple_volume"])
     return [
-        GraphTripleCount(
-            graph=row.get("graph"), triple_count=int(row.get("tripleCount", 0))
-        )
+        GraphTripleCount(graph=row.get("graph"), triple_count=row.get("tripleCount", 0))
         for row in rows
     ]
 
@@ -47,7 +45,7 @@ async def triple_volume() -> list[GraphTripleCount]:
 async def class_distribution() -> list[ClassDistribution]:
     rows = await sparql_select_async(SPARQL_QUERIES["class_distribution"])
     return [
-        ClassDistribution(class_uri=row.get("class"), count=int(row.get("count", 0)))
+        ClassDistribution(class_uri=row.get("class"), count=row.get("count", 0))
         for row in rows
     ]
 
@@ -57,9 +55,9 @@ async def core_counts() -> CoreCounts:
     rows = await sparql_select_async(SPARQL_QUERIES["core_counts"])
     row = rows[0] if rows else {}
     return CoreCounts(
-        total_claim_reviews=int(row.get("totalClaimReviews", 0)),
-        total_claims=int(row.get("totalClaims", 0)),
-        total_ratings=int(row.get("totalRatings", 0)),
+        total_claim_reviews=row.get("totalClaimReviews", 0),
+        total_claims=row.get("totalClaims", 0),
+        total_ratings=row.get("totalRatings", 0),
     )
 
 
@@ -68,16 +66,14 @@ async def enrichment_coverage() -> EnrichmentCoverage:
     rows = await sparql_select_async(SPARQL_QUERIES["enrichment_coverage"])
     row = rows[0] if rows else {}
     return EnrichmentCoverage(
-        total_claims=int(row.get("totalClaims", 0)),
-        claims_with_emotion=int(row.get("claimsWithEmotion", 0)),
-        claims_with_sentiment=int(row.get("claimsWithSentiment", 0)),
-        claims_with_political_leaning=int(row.get("claimsWithPoliticalLeaning", 0)),
-        claims_with_conspiracy=int(row.get("claimsWithConspiracy", 0)),
-        claims_with_tropes=int(row.get("claimsWithTropes", 0)),
-        claims_with_persuasion_techniques=int(
-            row.get("claimsWithPersuasionTechniques", 0)
-        ),
-        claims_with_climate_relatedness=int(row.get("claimsWithClimateRelatedness", 0)),
+        total_claims=row.get("totalClaims", 0),
+        claims_with_emotion=row.get("claimsWithEmotion", 0),
+        claims_with_sentiment=row.get("claimsWithSentiment", 0),
+        claims_with_political_leaning=row.get("claimsWithPoliticalLeaning", 0),
+        claims_with_conspiracy=row.get("claimsWithConspiracy", 0),
+        claims_with_tropes=row.get("claimsWithTropes", 0),
+        claims_with_persuasion_techniques=row.get("claimsWithPersuasionTechniques", 0),
+        claims_with_climate_relatedness=row.get("claimsWithClimateRelatedness", 0),
     )
 
 
@@ -88,7 +84,7 @@ async def top_entities() -> list[EntityMentionCount]:
         EntityMentionCount(
             graph=row.get("graph"),
             entity_uri=row.get("entity"),
-            mentions=int(row.get("mentions", 0)),
+            mentions=row.get("mentions", 0),
         )
         for row in rows
     ]
@@ -115,11 +111,10 @@ async def claim_factors() -> ClaimFactorDistributions:
             continue
 
         raw_value = (row.get("value") or "").strip()
-        count = int(row.get("count", 0))
         item = FactorDistributionItem(
             value=raw_value,
             label=_format_factor_label(raw_value, category),
-            count=count,
+            count=row.get("count", 0),
         )
         buckets[category].append(item)
 

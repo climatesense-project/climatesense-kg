@@ -58,7 +58,7 @@ async def success_rate(
         "from_ts": from_ts,
         "to_ts": to_ts,
     }
-    rows = await run_query(session, SQL_QUERIES["success_rate"], dict(params))
+    rows = await run_query(session, SQL_QUERIES["success_rate"], params)
     return [
         StageSuccessRate(
             stage_name=row["stage_name"],
@@ -66,7 +66,7 @@ async def success_rate(
             total_results=row["total_results"],
             successful=row["successful"],
             failed=row["failed"],
-            success_rate_percent=float(row["success_rate_percent"] or 0.0),
+            success_rate_percent=float(row["success_rate_percent"]),
         )
         for row in rows
     ]
@@ -86,7 +86,7 @@ async def error_types(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, SQL_QUERIES["error_types"], dict(params))
+    rows = await run_query(session, SQL_QUERIES["error_types"], params)
     return [
         StageErrorBreakdown(
             stage_name=row["stage_name"],
@@ -115,7 +115,7 @@ async def domain_failures(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, SQL_QUERIES["domain_failures"], dict(params))
+    rows = await run_query(session, SQL_QUERIES["domain_failures"], params)
     return [
         StageDomainFailure(
             stage_name=row["stage_name"],
@@ -142,7 +142,7 @@ async def retry_queue(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, SQL_QUERIES["retry_queue"], dict(params))
+    rows = await run_query(session, SQL_QUERIES["retry_queue"], params)
     return [
         StageRetryQueue(
             stage_name=row["stage_name"],
@@ -175,7 +175,7 @@ async def recent_activity(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, SQL_QUERIES["recent_activity"], dict(params))
+    rows = await run_query(session, SQL_QUERIES["recent_activity"], params)
     return [
         StageRecentActivity(
             stage_name=row["stage_name"],
