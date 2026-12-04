@@ -7,14 +7,14 @@ from typing import Any
 from urllib.parse import urlparse
 
 from rdflib import Graph, Literal, URIRef
-from rdflib.namespace import RDF, RDFS, Namespace
+from rdflib.namespace import RDF, RDFS
 from rdflib.term import Node
 
 from ..domain import CanonicalClaim, OrganizationReference, SourceReviewRecord
 from ..utils.text_processing import collect_urls
 from .base import BaseProcessor
+from .rdf_schema import SCHEMA_NS, term_to_str
 
-SCHEMA = Namespace("https://schema.org/")
 _MIN_CLAIM_ALPHANUMERIC_CHARACTERS = 4
 _MIN_CLAIM_TOKENS = 2
 
@@ -29,7 +29,7 @@ class DesmogProcessor(BaseProcessor):
         graph = Graph()
         graph.parse(data=raw_data.decode("utf-8"), format="turtle")
 
-        for claim_uri in graph.subjects(RDF.type, SCHEMA.Claim):
+        for claim_uri in graph.subjects(RDF.type, SCHEMA_NS.Claim):
             if not isinstance(claim_uri, URIRef):
                 self.logger.warning(
                     "Skipping claim %s because it is not a URIRef", claim_uri
@@ -49,11 +49,11 @@ class DesmogProcessor(BaseProcessor):
         self, graph: Graph, claim_uri: URIRef
     ) -> SourceReviewRecord:
         """Convert a schema:Claim node into a source observation."""
-        claim_text = self._literal_to_str(graph.value(claim_uri, SCHEMA.abstract))
+        claim_text = term_to_str(graph.value(claim_uri, SCHEMA_NS.abstract))
         if not claim_text:
             raise ValueError("claim missing schema:abstract")
 
-        review_url = self._literal_to_str(graph.value(claim_uri, SCHEMA.url))
+        review_url = term_to_str(graph.value(claim_uri, SCHEMA_NS.url))
         if not review_url:
             raise ValueError("claim missing schema:url")
 
@@ -75,10 +75,10 @@ class DesmogProcessor(BaseProcessor):
 
         # Get date_published from the archivedAt source
         date_published = None
-        archived_ref = graph.value(claim_uri, SCHEMA.archivedAt)
+        archived_ref = graph.value(claim_uri, SCHEMA_NS.archivedAt)
         if archived_ref:
-            date_published = self._literal_to_str(
-                graph.value(archived_ref, SCHEMA.datePublished)
+            date_published = term_to_str(
+                graph.value(archived_ref, SCHEMA_NS.datePublished)
             )
 
         return self._source_record(
@@ -87,11 +87,9 @@ class DesmogProcessor(BaseProcessor):
             organization=organization,
             native_id=str(claim_uri),
             date_published=date_published,
-            language=self._literal_to_str(graph.value(claim_uri, SCHEMA.inLanguage)),
+            language=term_to_str(graph.value(claim_uri, SCHEMA_NS.inLanguage)),
             rating=None,
-            review_text=self._literal_to_str(
-                graph.value(claim_uri, SCHEMA.description)
-            ),
+            review_text=term_to_str(graph.value(claim_uri, SCHEMA_NS.description)),
         )
 
     def _extract_appearances(
@@ -99,12 +97,12 @@ class DesmogProcessor(BaseProcessor):
     ) -> list[str]:
         candidates: list[str] = []
 
-        for archived_ref in graph.objects(claim_uri, SCHEMA.archivedAt):
-            citation_literal = graph.value(archived_ref, SCHEMA.citation)
+        for archived_ref in graph.objects(claim_uri, SCHEMA_NS.archivedAt):
+            citation_literal = graph.value(archived_ref, SCHEMA_NS.citation)
             for url in self._extract_urls_from_literal(citation_literal):
                 candidates.append(url)
 
-            archive_url = self._literal_to_str(graph.value(archived_ref, SCHEMA.url))
+            archive_url = term_to_str(graph.value(archived_ref, SCHEMA_NS.url))
             if archive_url:
                 candidates.append(archive_url)
             elif isinstance(archived_ref, URIRef):
@@ -122,7 +120,7 @@ class DesmogProcessor(BaseProcessor):
     def _build_organization(
         self, graph: Graph, claim_uri: URIRef
     ) -> OrganizationReference | None:
-        publisher = graph.value(claim_uri, SCHEMA.publisher)
+        publisher = graph.value(claim_uri, SCHEMA_NS.publisher)
         if publisher is None:
             return None
 
@@ -146,7 +144,7 @@ class DesmogProcessor(BaseProcessor):
         if isinstance(resource, Literal):
             return str(resource)
 
-        label = graph.value(resource, SCHEMA.name)
+        label = graph.value(resource, SCHEMA_NS.name)
         if isinstance(label, Literal):
             return str(label)
 
@@ -156,17 +154,8 @@ class DesmogProcessor(BaseProcessor):
 
         return None
 
-    def _literal_to_str(self, value: Any) -> str | None:
-        if isinstance(value, Literal):
-            return str(value)
-        if isinstance(value, URIRef):
-            return str(value)
-        if value is None:
-            return None
-        return str(value)
-
     def _extract_urls_from_literal(self, literal: Any) -> list[str]:
-        text = self._literal_to_str(literal)
+        text = term_to_str(literal)
         if not text:
             return []
 
