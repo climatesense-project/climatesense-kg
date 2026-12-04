@@ -64,15 +64,20 @@ class CacheStats(BaseModel):
     sparql_cached_queries: list[str]
 
 
-class CacheOperationResult(BaseModel):
-    """Result of a cache operation."""
+class CacheClearResult(BaseModel):
+    """Cache entries dropped by backend."""
 
-    success: bool
-    message: str
-    sql_entries_cleared: int | None = None
-    sparql_entries_cleared: int | None = None
-    sql_entries_warmed: int | None = None
-    sparql_entries_warmed: int | None = None
+    sql_cleared: int
+    sparql_cleared: int
+
+
+class CacheRefreshResult(BaseModel):
+    """Cache entries dropped and queries warmed by backend."""
+
+    sql_cleared: int
+    sparql_cleared: int
+    sql_warmed: int
+    sparql_warmed: int
 
 
 @router.get("/status", response_model=CacheStats)
@@ -95,10 +100,10 @@ async def cache_status() -> CacheStats:
 
 @router.post(
     "/clear",
-    response_model=CacheOperationResult,
+    response_model=CacheClearResult,
     dependencies=[Depends(_require_admin)],
 )
-async def clear_cache() -> CacheOperationResult:
+async def clear_cache() -> CacheClearResult:
     """Clear all cached query results (SQL and SPARQL).
 
     This endpoint is useful for debugging or when you want to force
@@ -107,25 +112,20 @@ async def clear_cache() -> CacheOperationResult:
     Returns:
         Result indicating how many cache entries were cleared
     """
-    sql_cleared = SQL_RESULT_CACHE.clear()
-    sparql_cleared = SPARQL_RESULT_CACHE.clear()
-
-    return CacheOperationResult(
-        success=True,
-        message=f"Cleared {sql_cleared} SQL and {sparql_cleared} SPARQL cache entries",
-        sql_entries_cleared=sql_cleared,
-        sparql_entries_cleared=sparql_cleared,
+    return CacheClearResult(
+        sql_cleared=SQL_RESULT_CACHE.clear(),
+        sparql_cleared=SPARQL_RESULT_CACHE.clear(),
     )
 
 
 @router.post(
     "/refresh",
-    response_model=CacheOperationResult,
+    response_model=CacheRefreshResult,
     dependencies=[Depends(_require_admin)],
 )
 async def refresh_cache(
     session: AsyncSession = Depends(get_session),
-) -> CacheOperationResult:
+) -> CacheRefreshResult:
     """Refresh all caches by clearing and re-executing all queries.
 
     This endpoint should be called after the pipeline completes to ensure
@@ -138,16 +138,14 @@ async def refresh_cache(
     try:
         counts = await refresh_caches(session)
     except Exception as e:
-        return CacheOperationResult(
-            success=False,
-            message=f"Cache refresh failed: {e!s}",
-        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Cache refresh failed: {e!s}",
+        ) from e
 
-    return CacheOperationResult(
-        success=True,
-        message=f"Cache refreshed: warmed {counts.sql_warmed} SQL and {counts.sparql_warmed} SPARQL queries",
-        sql_entries_cleared=counts.sql_cleared,
-        sparql_entries_cleared=counts.sparql_cleared,
-        sql_entries_warmed=counts.sql_warmed,
-        sparql_entries_warmed=counts.sparql_warmed,
+    return CacheRefreshResult(
+        sql_cleared=counts.sql_cleared,
+        sparql_cleared=counts.sparql_cleared,
+        sql_warmed=counts.sql_warmed,
+        sparql_warmed=counts.sparql_warmed,
     )
