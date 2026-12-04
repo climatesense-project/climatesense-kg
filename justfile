@@ -123,6 +123,28 @@ qlever-stats:
     awk 'BEGIN {printf "%-80s %10s\n", "Graph", "Triples"; printf "%-80s %10s\n", "-----", "-------"} {printf "%-80s %10s\n", $1, $2}'
 
 # ============================================================================
+# Analytics UI Commands
+# ============================================================================
+
+# Regenerate the analytics UI API types from the analytics API OpenAPI schema
+api-types:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    schema_dir=$(mktemp -d "${TMPDIR:-/tmp}/climatesense-openapi.XXXXXX")
+    trap 'rm -rf "$schema_dir"' EXIT
+    # Exporting the schema only instantiates the API settings and never
+    # connects to the database, so the DSN only has to satisfy Settings.
+    (
+        cd services/analytics_api && \
+            ANALYTICS_DATABASE_DSN="postgresql+asyncpg://schema-export:unused@localhost/unused" \
+            uv run python -c "import json,sys; from analytics_api.main import app; json.dump(app.openapi(), sys.stdout)"
+    ) >"$schema_dir/openapi.json"
+    (
+        cd apps/analytics-ui && \
+            npx openapi-typescript "$schema_dir/openapi.json" -o lib/api-types.ts
+    )
+
+# ============================================================================
 # Database Commands
 # ============================================================================
 

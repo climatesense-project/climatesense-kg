@@ -21,6 +21,15 @@ npm install
 - `npm run start` – serve the production build
 - `npm run lint` – run ESLint (also executed via pre-commit)
 
+## API types
+
+`lib/api-types.ts` is generated from the analytics API's OpenAPI schema. After
+changing the API, regenerate it from the repository root with:
+
+```bash
+just api-types
+```
+
 ## Environment
 
 Set `NEXT_PUBLIC_ANALYTICS_API_URL` to the analytics API base URL. When using Docker Compose, this is handled automatically; for local dev point it to your FastAPI instance, e.g.

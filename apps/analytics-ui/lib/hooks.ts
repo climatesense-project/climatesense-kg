@@ -3,93 +3,31 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { fetchJson } from "./api-client";
+import type { components } from "./api-types";
 
-export type StageSuccessRate = {
-  stage_name: string;
-  stage_version: string;
-  total_results: number;
-  successful: number;
-  failed: number;
-  success_rate_percent: number;
-};
+type ApiSchema = components["schemas"];
 
-export type StageErrorBreakdown = {
-  stage_name: string;
-  stage_version: string;
-  status: string;
-  error_type: string | null;
-  failure_category: string | null;
-  http_status: number | null;
-  error_count: number;
-};
+export type StageSuccessRate = ApiSchema["StageSuccessRate"];
 
-export type StageDomainFailure = {
-  stage_name: string;
-  stage_version: string;
-  status: string;
-  domain: string;
-  failure_count: number;
-};
+export type StageErrorBreakdown = ApiSchema["StageErrorBreakdown"];
 
-export type StageRecentActivity = {
-  stage_name: string;
-  stage_version: string;
-  recent_results: number;
-  earliest: string | null;
-  latest: string | null;
-  successful: number;
-  failed: number;
-};
+export type StageDomainFailure = ApiSchema["StageDomainFailure"];
 
-export type GraphTripleCount = {
-  graph: string | null;
-  triple_count: number;
-};
+export type StageRecentActivity = ApiSchema["StageRecentActivity"];
 
-export type ClassDistribution = {
-  class_uri: string | null;
-  count: number;
-};
+export type GraphTripleCount = ApiSchema["GraphTripleCount"];
 
-export type CoreCounts = {
-  total_claim_reviews: number;
-  total_claims: number;
-  total_ratings: number;
-};
+export type ClassDistribution = ApiSchema["ClassDistribution"];
 
-export type EnrichmentCoverage = {
-  total_claims: number;
-  claims_with_emotion: number;
-  claims_with_sentiment: number;
-  claims_with_political_leaning: number;
-  claims_with_conspiracy: number;
-  claims_with_tropes: number;
-  claims_with_persuasion_techniques: number;
-  claims_with_climate_relatedness: number;
-};
+export type CoreCounts = ApiSchema["CoreCounts"];
 
-export type EntityMentionCount = {
-  graph: string | null;
-  entity_uri: string | null;
-  mentions: number;
-};
+export type EnrichmentCoverage = ApiSchema["EnrichmentCoverage"];
 
-export type FactorDistributionItem = {
-  value: string;
-  label: string;
-  count: number;
-};
+export type EntityMentionCount = ApiSchema["EntityMentionCount"];
 
-export type ClaimFactorDistributions = {
-  sentiment: FactorDistributionItem[];
-  political_leaning: FactorDistributionItem[];
-  climate_related: FactorDistributionItem[];
-  emotion: FactorDistributionItem[];
-  tropes: FactorDistributionItem[];
-  persuasion_techniques: FactorDistributionItem[];
-  conspiracies_mentioned: FactorDistributionItem[];
-  conspiracies_promoted: FactorDistributionItem[];
-};
+export type FactorDistributionItem = ApiSchema["FactorDistributionItem"];
+
+export type ClaimFactorDistributions = ApiSchema["ClaimFactorDistributions"];
 
 export type UseAnalyticsResult<T> = {
   data: T | null;

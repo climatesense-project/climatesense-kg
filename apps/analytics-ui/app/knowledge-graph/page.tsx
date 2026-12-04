@@ -43,41 +43,32 @@ export default function KnowledgeGraphPage() {
   const totalTriples =
     tripleStats?.reduce((acc, row) => acc + row.triple_count, 0) ?? 0;
   const namedGraphs = tripleStats?.length ?? 0;
-  const sentimentTotal = claimFactors
-    ? claimFactors.sentiment.reduce((acc, item) => acc + item.count, 0)
-    : 0;
-  const leaningTotal = claimFactors
-    ? claimFactors.political_leaning.reduce((acc, item) => acc + item.count, 0)
-    : 0;
+  const sentimentItems = claimFactors?.sentiment ?? [];
+  const leaningItems = claimFactors?.political_leaning ?? [];
   const climateRelatedData = claimFactors?.climate_related ?? [];
+  const emotionItems = claimFactors?.emotion ?? [];
+  const tropeItems = claimFactors?.tropes ?? [];
+  const persuasionItems = claimFactors?.persuasion_techniques ?? [];
+  const mentionedItems = claimFactors?.conspiracies_mentioned ?? [];
+  const promotedItems = claimFactors?.conspiracies_promoted ?? [];
+
+  const sentimentTotal = sentimentItems.reduce(
+    (acc, item) => acc + item.count,
+    0
+  );
+  const leaningTotal = leaningItems.reduce((acc, item) => acc + item.count, 0);
   const climateRelatedTotal = climateRelatedData.reduce(
     (acc, item) => acc + item.count,
     0
   );
-  const emotionMax =
-    claimFactors && claimFactors.emotion.length > 0
-      ? claimFactors.emotion[0].count
-      : 0;
-  const tropeMax =
-    claimFactors && claimFactors.tropes.length > 0
-      ? claimFactors.tropes[0].count
-      : 0;
+  const emotionMax = emotionItems.length > 0 ? emotionItems[0].count : 0;
+  const tropeMax = tropeItems.length > 0 ? tropeItems[0].count : 0;
   const persuasionMax =
-    claimFactors && claimFactors.persuasion_techniques.length > 0
-      ? claimFactors.persuasion_techniques[0].count
-      : 0;
-  const mentionedMax =
-    claimFactors && claimFactors.conspiracies_mentioned.length > 0
-      ? claimFactors.conspiracies_mentioned[0].count
-      : 0;
-  const promotedMax =
-    claimFactors && claimFactors.conspiracies_promoted.length > 0
-      ? claimFactors.conspiracies_promoted[0].count
-      : 0;
+    persuasionItems.length > 0 ? persuasionItems[0].count : 0;
+  const mentionedMax = mentionedItems.length > 0 ? mentionedItems[0].count : 0;
+  const promotedMax = promotedItems.length > 0 ? promotedItems[0].count : 0;
   const conspiracyFactors =
-    claimFactors &&
-    (claimFactors.conspiracies_mentioned.length > 0 ||
-      claimFactors.conspiracies_promoted.length > 0)
+    mentionedItems.length > 0 || promotedItems.length > 0
       ? claimFactors
       : null;
 
@@ -175,8 +166,8 @@ export default function KnowledgeGraphPage() {
           <CardContent className="space-y-3">
             {factorsLoading ? (
               <Skeleton className="h-24 w-full" />
-            ) : claimFactors && claimFactors.sentiment.length > 0 ? (
-              claimFactors.sentiment.map((item) => (
+            ) : sentimentItems.length > 0 ? (
+              sentimentItems.map((item) => (
                 <MetricProgress
                   key={item.value}
                   label={`${item.label} (${item.count.toLocaleString()})`}
@@ -203,8 +194,8 @@ export default function KnowledgeGraphPage() {
           <CardContent className="space-y-3">
             {factorsLoading ? (
               <Skeleton className="h-24 w-full" />
-            ) : claimFactors && claimFactors.political_leaning.length > 0 ? (
-              claimFactors.political_leaning.map((item) => (
+            ) : leaningItems.length > 0 ? (
+              leaningItems.map((item) => (
                 <MetricProgress
                   key={item.value}
                   label={`${item.label} (${item.count.toLocaleString()})`}
@@ -337,8 +328,8 @@ export default function KnowledgeGraphPage() {
           <CardContent className="space-y-3">
             {factorsLoading ? (
               <Skeleton className="h-48 w-full" />
-            ) : claimFactors && claimFactors.emotion.length > 0 ? (
-              claimFactors.emotion.slice(0, 10).map((item) => (
+            ) : emotionItems.length > 0 ? (
+              emotionItems.slice(0, 10).map((item) => (
                 <div key={item.value} className="space-y-1">
                   <div className="flex items-center justify-between text-sm">
                     <span>{item.label}</span>
@@ -374,9 +365,8 @@ export default function KnowledgeGraphPage() {
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <h4 className="text-sm font-medium">Mentioned</h4>
-                  {conspiracyFactors.conspiracies_mentioned.length > 0 ? (
-                    conspiracyFactors.conspiracies_mentioned
-                      .slice(0, 10)
+                  {mentionedItems.length > 0 ? (
+                    mentionedItems.slice(0, 10)
                       .map((item) => (
                         <div key={`mentioned-${item.value}`} className="space-y-1">
                           <div className="flex items-center justify-between text-sm">
@@ -399,9 +389,8 @@ export default function KnowledgeGraphPage() {
                 </div>
                 <div className="space-y-2">
                   <h4 className="text-sm font-medium">Promoted</h4>
-                  {conspiracyFactors.conspiracies_promoted.length > 0 ? (
-                    conspiracyFactors.conspiracies_promoted
-                      .slice(0, 10)
+                  {promotedItems.length > 0 ? (
+                    promotedItems.slice(0, 10)
                       .map((item) => (
                         <div key={`promoted-${item.value}`} className="space-y-1">
                           <div className="flex items-center justify-between text-sm">
@@ -447,8 +436,8 @@ export default function KnowledgeGraphPage() {
           <CardContent className="space-y-3">
             {factorsLoading ? (
               <Skeleton className="h-48 w-full" />
-            ) : claimFactors && claimFactors.tropes.length > 0 ? (
-              claimFactors.tropes.slice(0, 10).map((item) => (
+            ) : tropeItems.length > 0 ? (
+              tropeItems.slice(0, 10).map((item) => (
                 <div key={item.value} className="space-y-1">
                   <div className="flex items-center justify-between text-sm">
                     <span>{item.label}</span>
@@ -477,8 +466,8 @@ export default function KnowledgeGraphPage() {
           <CardContent className="space-y-3">
             {factorsLoading ? (
               <Skeleton className="h-48 w-full" />
-            ) : claimFactors && claimFactors.persuasion_techniques.length > 0 ? (
-              claimFactors.persuasion_techniques.slice(0, 10).map((item) => (
+            ) : persuasionItems.length > 0 ? (
+              persuasionItems.slice(0, 10).map((item) => (
                 <div key={item.value} className="space-y-1">
                   <div className="flex items-center justify-between text-sm">
                     <span>{item.label}</span>
