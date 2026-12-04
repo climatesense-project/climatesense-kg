@@ -25,6 +25,10 @@ services:
       retries: 3
       start_period: 10s
 
+  analytics-api:
+    environment:
+      ANALYTICS_SPARQL_ENDPOINT: ${ANALYTICS_SPARQL_ENDPOINT:-http://virtuoso:8890/sparql}
+
   workbench:
     environment:
       TRIPLESTORE_PROVIDER: virtuoso

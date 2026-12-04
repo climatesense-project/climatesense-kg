@@ -101,6 +101,10 @@ services:
       retries: 3
       start_period: 15s
 
+  analytics-api:
+    environment:
+      ANALYTICS_SPARQL_ENDPOINT: ${ANALYTICS_SPARQL_ENDPOINT:-${QLEVER_ENDPOINT:-http://qlever:7019}}
+
   workbench:
     environment:
       TRIPLESTORE_PROVIDER: qlever
