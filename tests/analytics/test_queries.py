@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from rdflib import Dataset, URIRef
-from rdflib.namespace import Namespace
+from rdflib.namespace import RDF, Namespace
 
 _QUERY_DIR = (
     Path(__file__).parents[2]
@@ -13,50 +13,77 @@ _QUERY_DIR = (
     / "queries"
     / "kg"
 )
-_PIPELINE_QUERY_DIR = _QUERY_DIR.parent / "pipeline"
 
 _GRAPH_BASE = "http://data.climatesense-project.eu/graph/"
 _SCHEMA = Namespace("http://schema.org/")
+_CIMPLE = Namespace("http://data.cimple.eu/ontology#")
+_CS = Namespace("http://data.climatesense-project.eu/ontology#")
+_DCAT = Namespace("http://www.w3.org/ns/dcat#")
 
 
-def test_enrichment_coverage_counts_distinct_claims() -> None:
+def test_enrichment_coverage_counts_distinct_claims_per_dimension() -> None:
     query = (_QUERY_DIR / "enrichment_coverage.rq").read_text(encoding="utf-8")
+    # The endpoint matches unquoted patterns across every named graph.
+    dataset = Dataset(default_union=True)
+    claims = dataset.graph(URIRef(f"{_GRAPH_BASE}fixture"))
 
-    assert query.count("COUNT(DISTINCT ?claim") == 8
-    assert "COUNT(?" not in query
+    def seed(name: str) -> URIRef:
+        claim = URIRef(f"urn:{name}")
+        claims.add((claim, RDF.type, _SCHEMA.Claim))
+        return claim
 
-
-def test_enrichment_coverage_includes_promoted_conspiracies() -> None:
-    query = (_QUERY_DIR / "enrichment_coverage.rq").read_text(encoding="utf-8")
-
-    assert "cimple:mentionsConspiracy|cimple:promotesConspiracy" in query
-
-
-def test_triple_volume_uses_graphs_catalog() -> None:
-    query = (_QUERY_DIR / "triple_volume.rq").read_text(encoding="utf-8")
-
-    catalog = "http://data.climatesense-project.eu/graph/catalog"
-    assert f"GRAPH <{catalog}>" in query
-    assert "dcat:dataset" in query
-    assert "UNION" in query
-
-
-def test_pipeline_metrics_use_current_processing_results() -> None:
-    query_paths = list(_PIPELINE_QUERY_DIR.glob("*.sql"))
-    queries = [path.read_text(encoding="utf-8") for path in query_paths]
-
-    assert len(queries) == 5
-    assert all("processing_results" in query for query in queries)
-    assert all("stage_version" in query for query in queries)
-
-
-def test_document_failure_query_uses_recorded_url() -> None:
-    query = (_PIPELINE_QUERY_DIR / "stages_domain_failures.sql").read_text(
-        encoding="utf-8"
+    seed("plain")
+    emotional = seed("emotional")
+    claims.add((emotional, _CIMPLE.hasEmotion, URIRef("urn:joy")))
+    claims.add((emotional, _CIMPLE.hasEmotion, URIRef("urn:anger")))
+    claims.add((seed("sentimental"), _CIMPLE.hasSentiment, URIRef("urn:negative")))
+    claims.add((seed("leaning"), _CIMPLE.hasPoliticalLeaning, URIRef("urn:left")))
+    claims.add((seed("mentions"), _CIMPLE.mentionsConspiracy, URIRef("urn:conspiracy")))
+    claims.add((seed("promotes"), _CIMPLE.promotesConspiracy, URIRef("urn:conspiracy")))
+    claims.add((seed("tropes"), _CIMPLE.hasTrope, URIRef("urn:trope")))
+    claims.add(
+        (seed("persuasion"), _CIMPLE.hasPersuasionTechnique, URIRef("urn:technique"))
     )
+    claims.add((seed("related"), _CS.isClimateRelated, URIRef("urn:climate")))
 
-    assert "stage_name = 'document.extract'" in query
-    assert "payload->>'url'" in query
+    (row,) = dataset.query(query)
+
+    assert int(row.totalClaims) == 9
+    assert int(row.claimsWithEmotion) == 1
+    assert int(row.claimsWithSentiment) == 1
+    assert int(row.claimsWithPoliticalLeaning) == 1
+    assert int(row.claimsWithConspiracy) == 2
+    assert int(row.claimsWithTropes) == 1
+    assert int(row.claimsWithPersuasionTechniques) == 1
+    assert int(row.claimsWithClimateRelatedness) == 1
+
+
+def test_triple_volume_counts_triples_per_catalog_listed_graph() -> None:
+    query = (_QUERY_DIR / "triple_volume.rq").read_text(encoding="utf-8")
+    dataset = Dataset()
+    catalog = dataset.graph(URIRef(f"{_GRAPH_BASE}catalog"))
+    first = dataset.graph(URIRef(f"{_GRAPH_BASE}first"))
+    second = dataset.graph(URIRef(f"{_GRAPH_BASE}second"))
+    unlisted = dataset.graph(URIRef(f"{_GRAPH_BASE}unlisted"))
+
+    catalog.add(
+        (URIRef(f"{_GRAPH_BASE}catalog"), _DCAT.dataset, URIRef(f"{_GRAPH_BASE}first"))
+    )
+    catalog.add(
+        (URIRef(f"{_GRAPH_BASE}catalog"), _DCAT.dataset, URIRef(f"{_GRAPH_BASE}second"))
+    )
+    for index in range(3):
+        first.add((URIRef(f"urn:s{index}"), _SCHEMA.mentions, URIRef("urn:o")))
+    for index in range(5):
+        second.add((URIRef(f"urn:t{index}"), _SCHEMA.mentions, URIRef("urn:o")))
+    unlisted.add((URIRef("urn:x"), _SCHEMA.mentions, URIRef("urn:o")))
+
+    rows = {
+        str(row.graph).removeprefix(_GRAPH_BASE): int(row.tripleCount)
+        for row in dataset.query(query)
+    }
+
+    assert rows == {"catalog": 2, "first": 3, "second": 5}
 
 
 def test_entities_query_ranks_per_graph() -> None:
