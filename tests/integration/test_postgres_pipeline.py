@@ -60,6 +60,21 @@ pytestmark = pytest.mark.skipif(
     reason="TEST_POSTGRES_DB does not name a disposable PostgreSQL database",
 )
 
+_TRUNCATE_DOMAIN_TABLES = """
+    TRUNCATE TABLE
+        enrichment_results,
+        document_extractions,
+        source_observations,
+        claim_reviews,
+        document_text_hashes,
+        document_urls,
+        documents,
+        pipeline_runs
+    CASCADE
+"""
+
+_CATALOG = OrganizationCatalog(ORGANIZATION_CATALOG_PATH)
+
 
 def _database() -> Database:
     return Database(
@@ -76,24 +91,16 @@ def database() -> Iterator[Database]:
     database = _database()
     with database.pool.connection() as connection:
         with connection.transaction(), connection.cursor() as cursor:
-            cursor.execute(
-                """
-                TRUNCATE TABLE
-                    enrichment_results,
-                    document_extractions,
-                    source_observations,
-                    claim_reviews,
-                    document_text_hashes,
-                    document_urls,
-                    documents,
-                    pipeline_runs
-                CASCADE
-                """
-            )
+            cursor.execute(_TRUNCATE_DOMAIN_TABLES)
     try:
         yield database
     finally:
         database.close()
+
+
+@pytest.fixture
+def reader(database: Database) -> ReviewProjectionReader:
+    return ReviewProjectionReader(database.pool, _CATALOG.resolve)
 
 
 def _record(
@@ -218,11 +225,10 @@ def _install(
     batch_size: int,
 ) -> tuple[dict[str, object], set[frozenset[str]], set[frozenset[str]]]:
     run = database.start_run(f"batch-{batch_size}")
-    catalog = OrganizationCatalog(ORGANIZATION_CATALOG_PATH)
     service = IngestionService(
         database.pool,
         Mock(),
-        catalog,
+        _CATALOG,
         batch_size=batch_size,
         progress_interval_seconds=0,
     )
@@ -254,20 +260,7 @@ def _install(
 def _reset_domain_state(database: Database) -> None:
     with database.pool.connection() as connection:
         with connection.transaction(), connection.cursor() as cursor:
-            cursor.execute(
-                """
-                TRUNCATE TABLE
-                    enrichment_results,
-                    document_extractions,
-                    source_observations,
-                    claim_reviews,
-                    document_text_hashes,
-                    document_urls,
-                    documents,
-                    pipeline_runs
-                CASCADE
-                """
-            )
+            cursor.execute(_TRUNCATE_DOMAIN_TABLES)
 
 
 def test_identity_partition_is_independent_of_order_and_batch_size(
@@ -312,9 +305,9 @@ ORDER BY observation.record_key
 
 
 def _document_evidence(
-    database: Database,
+    reader: ReviewProjectionReader,
 ) -> tuple[frozenset[str], str, str | None, str | None, int, str]:
-    (review,) = _project(database)
+    (review,) = _project(reader)
     document = review.document
     return (
         frozenset(document.urls),
@@ -327,7 +320,9 @@ def _document_evidence(
 
 
 def test_identity_staging_reads_observation_columns_by_name(
-    database: Database, monkeypatch: pytest.MonkeyPatch
+    database: Database,
+    reader: ReviewProjectionReader,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     record = _records()[0]
     _install(database, [record], batch_size=1)
@@ -343,7 +338,7 @@ def test_identity_staging_reads_observation_columns_by_name(
         ),
     )
     _reconcile(database)
-    baseline = _document_evidence(database)
+    baseline = _document_evidence(reader)
 
     _reset_domain_state(database)
     with monkeypatch.context() as context:
@@ -363,7 +358,7 @@ def test_identity_staging_reads_observation_columns_by_name(
             ),
         )
         _reconcile(database)
-        reordered = _document_evidence(database)
+        reordered = _document_evidence(reader)
 
     assert reordered == baseline
     assert "https://factual.ro/canonical" in reordered[0]
@@ -429,24 +424,24 @@ def _extract(
     )
 
 
-def _project(database: Database) -> list[CanonicalClaimReview]:
-    reader = ReviewProjectionReader(
-        database.pool, OrganizationCatalog(ORGANIZATION_CATALOG_PATH).resolve
-    )
+def _project(reader: ReviewProjectionReader) -> list[CanonicalClaimReview]:
     return [item for batch in reader.iter_batches(batch_size=2) for item in batch]
 
 
 @pytest.mark.parametrize("batch_size", [1, 3])
 @pytest.mark.parametrize("evidence", ["url", "text", "both"])
 def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
-    database: Database, batch_size: int, evidence: str
+    database: Database,
+    reader: ReviewProjectionReader,
+    batch_size: int,
+    evidence: str,
 ) -> None:
     original = _record(
         "original", "https://factual.ro/article", "Same claim", "Original body."
     )
     variant = _record("variant", "https://factual.ro/article?page=2", "Same claim", "")
     first_ids, _, _ = _install(database, [original], batch_size=1)
-    original_document = _project(database)[0].document.id
+    original_document = _project(reader)[0].document.id
     _extract(
         database,
         variant,
@@ -463,13 +458,9 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
     second_ids, _, _ = _install(database, [variant], batch_size=1)
     retired_review = second_ids[variant.source.record_key]
     assert retired_review != first_ids[original.source.record_key]
-    retired_document = _project(database)[0].document.id
+    retired_document = _project(reader)[0].document.id
 
-    # An enrichment's semantic claim input is unaffected by document reconciliation.
     enricher = _FixtureEnricher([ProcessingResult.success({"value": "cached"})])
-    reader = ReviewProjectionReader(
-        database.pool, OrganizationCatalog(ORGANIZATION_CATALOG_PATH).resolve
-    )
     enrichment = EnrichmentService(database.pool, reader, [enricher])
     assert enrichment.run()[0].succeeded == 1
     content = (
@@ -492,7 +483,7 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
     summary, run_id = _reconcile(database, batch_size)
     assert (summary.documents_merged, summary.reviews_merged) == (1, 1)
     assert (summary.documents_created, summary.reviews_created) == (0, 0)
-    (review,) = _project(database)
+    (review,) = _project(reader)
     assert review.id == first_ids[original.source.record_key]
     assert review.document.id == original_document
     assert review.retired_ids == {retired_review}
@@ -540,22 +531,22 @@ def test_late_extraction_reconciles_inactive_identity_and_preserves_rdf(
         repeat.documents_merged,
         repeat.reviews_merged,
     ) == (0, 0, 0, 0)
-    assert _project(database)[0].id == review.id
+    assert _project(reader)[0].id == review.id
 
 
 def test_transitive_merges_preserve_distinct_claims_and_all_sources(
     database: Database,
+    reader: ReviewProjectionReader,
 ) -> None:
     a = _record("a", "https://factual.ro/a", "Shared claim", "Body alpha")
     b = _record("b", "https://factual.ro/b", "Shared claim", "Body beta")
     c = _record("c", "https://factual.ro/c", "Distinct claim", "Body gamma")
     _install(database, [a], batch_size=1)
-    oldest = _project(database)[0]
+    oldest = _project(reader)[0]
     _install(database, [a, b, c], batch_size=1)
     distinct = next(
-        item.id for item in _project(database) if item.claim.text == "Distinct claim"
+        item.id for item in _project(reader) if item.claim.text == "Distinct claim"
     )
-    # A new observation bridges A by URL to B by text; C then joins B by URL.
     bridge = _record("bridge", a.document.observed_url, "Shared claim", "Body beta")
     bridge = replace(bridge, source=replace(bridge.source, source_name="second-source"))
     _extract(
@@ -571,15 +562,13 @@ def test_transitive_merges_preserve_distinct_claims_and_all_sources(
     )
     run = database.start_run("bridge")
     try:
-        ingestion = IngestionService(
-            database.pool, Mock(), OrganizationCatalog(ORGANIZATION_CATALOG_PATH)
-        )
+        ingestion = IngestionService(database.pool, Mock(), _CATALOG)
         ingestion.install_source(run.id, "second-source", [bridge])
         summary = IdentityService(database.pool, batch_size=1).run(run.id)
     finally:
         database.finish_run(run, status="complete")
     assert (summary.documents_merged, summary.reviews_merged) == (2, 1)
-    projected = _project(database)
+    projected = _project(reader)
     assert {item.document.id for item in projected} == {oldest.document.id}
     assert {item.id for item in projected} == {oldest.id, distinct}
     shared = next(item for item in projected if item.id == oldest.id)
@@ -591,22 +580,24 @@ def test_transitive_merges_preserve_distinct_claims_and_all_sources(
     }
 
 
-def test_later_merge_updates_history_to_current_survivor(database: Database) -> None:
+def test_later_merge_updates_history_to_current_survivor(
+    database: Database, reader: ReviewProjectionReader
+) -> None:
     a = _record("a", "https://factual.ro/a", "Claim", "Body alpha")
     b = _record("b", "https://factual.ro/b", "Claim", "Body beta")
     c = _record("c", "https://factual.ro/c", "Claim", "Body gamma")
     _install(database, [a], batch_size=1)
-    first = _project(database)[0]
+    first = _project(reader)[0]
     _install(database, [a, b], batch_size=1)
     middle = next(
         item
-        for item in _project(database)
+        for item in _project(reader)
         if item.document.preferred_url == b.document.observed_url
     )
     _install(database, [a, b, c], batch_size=1)
     last = next(
         item
-        for item in _project(database)
+        for item in _project(reader)
         if item.document.preferred_url == c.document.observed_url
     )
     _extract(
@@ -633,7 +624,7 @@ def test_later_merge_updates_history_to_current_survivor(database: Database) -> 
         ),
     )
     _reconcile(database)
-    (review,) = _project(database)
+    (review,) = _project(reader)
     assert review.id == first.id
     assert review.retired_ids == {middle.id, last.id}
     with database.pool.connection() as connection, connection.cursor() as cursor:
@@ -650,13 +641,15 @@ def test_later_merge_updates_history_to_current_survivor(database: Database) -> 
 
 
 def test_reconciliation_failure_rolls_back_all_identity_writes(
-    database: Database, monkeypatch: pytest.MonkeyPatch
+    database: Database,
+    reader: ReviewProjectionReader,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     a = _record("a", "https://factual.ro/a", "Claim", "Body alpha")
     b = _record("b", "https://factual.ro/b", "Claim", "Body beta")
     _install(database, [a, b], batch_size=1)
     before = {
-        (item.id, item.document.id, item.review_text) for item in _project(database)
+        (item.id, item.document.id, item.review_text) for item in _project(reader)
     }
     _extract(
         database,
@@ -680,7 +673,7 @@ def test_reconciliation_failure_rolls_back_all_identity_writes(
         with pytest.raises(RuntimeError, match="injected transaction failure"):
             _reconcile(database)
     assert {
-        (item.id, item.document.id, item.review_text) for item in _project(database)
+        (item.id, item.document.id, item.review_text) for item in _project(reader)
     } == before
     with database.pool.connection() as connection, connection.cursor() as cursor:
         cursor.execute(
@@ -747,12 +740,13 @@ def test_migrations_upgrade_existing_data_and_are_repeatable(
 
 def test_identity_rejects_observation_assigned_to_another_organization(
     database: Database,
+    reader: ReviewProjectionReader,
 ) -> None:
     records = _records()
     _install(database, records, batch_size=2)
     foreign = next(
         item
-        for item in _project(database)
+        for item in _project(reader)
         if "africacheck.org" in item.document.preferred_url
     )
     with database.pool.connection() as connection, connection.cursor() as cursor:
@@ -785,7 +779,7 @@ def test_failed_source_install_rolls_back_the_whole_snapshot(
     service = IngestionService(
         database.pool,
         Mock(),
-        OrganizationCatalog(ORGANIZATION_CATALOG_PATH),
+        _CATALOG,
         batch_size=1,
     )
     try:
@@ -805,7 +799,7 @@ def test_failed_source_install_rolls_back_the_whole_snapshot(
 
 
 def test_changed_claim_preserves_uuid(
-    database: Database,
+    database: Database, reader: ReviewProjectionReader
 ) -> None:
     shared = " ".join(f"word{index}" for index in range(70))
     records = [
@@ -820,23 +814,14 @@ def test_changed_claim_preserves_uuid(
     second_ids, _documents, _reviews = _install(database, revised, batch_size=2)
 
     assert second_ids == first_ids
-    projected = next(
-        iter(
-            ReviewProjectionReader(
-                database.pool,
-                OrganizationCatalog(ORGANIZATION_CATALOG_PATH).resolve,
-            ).iter_batches(batch_size=2)
-        )
-    )
+    projected = next(iter(reader.iter_batches(batch_size=2)))
     assert {review.claim.text for review in projected} == {"Revised claim"}
 
 
-def test_enrichment_outage_retry_and_success_reuse(database: Database) -> None:
+def test_enrichment_outage_retry_and_success_reuse(
+    database: Database, reader: ReviewProjectionReader
+) -> None:
     _install(database, [_records()[0]], batch_size=1)
-    reader = ReviewProjectionReader(
-        database.pool,
-        OrganizationCatalog(ORGANIZATION_CATALOG_PATH).resolve,
-    )
     enricher = _FixtureEnricher(
         [
             ProcessingResult.retryable({"error": "temporary"}),
@@ -868,13 +853,9 @@ def test_enrichment_outage_retry_and_success_reuse(database: Database) -> None:
 
 
 def test_permanent_enrichment_failure_is_retained_until_forced(
-    database: Database,
+    database: Database, reader: ReviewProjectionReader
 ) -> None:
     _install(database, [_records()[0]], batch_size=1)
-    reader = ReviewProjectionReader(
-        database.pool,
-        OrganizationCatalog(ORGANIZATION_CATALOG_PATH).resolve,
-    )
     enricher = _FixtureEnricher(
         [
             ProcessingResult.permanent_failure({"error": "unsupported"}),
@@ -994,7 +975,7 @@ def test_extraction_batches_distribute_hosts(database: Database) -> None:
     ingestion = IngestionService(
         database.pool,
         Mock(),
-        OrganizationCatalog(ORGANIZATION_CATALOG_PATH),
+        _CATALOG,
         batch_size=32,
         progress_interval_seconds=0,
     )
@@ -1052,11 +1033,10 @@ def test_abandoned_run_is_recovered_and_concurrent_writer_is_rejected(
 
 def test_database_projection_streams_valid_source_rdf(
     database: Database,
+    reader: ReviewProjectionReader,
     tmp_path: Path,
 ) -> None:
     _install(database, _records(), batch_size=2)
-    catalog = OrganizationCatalog(ORGANIZATION_CATALOG_PATH)
-    reader = ReviewProjectionReader(database.pool, catalog.resolve)
     enrichment = EnrichmentService(database.pool, reader, [], batch_size=2)
     report = RdfExporter(
         reader,
