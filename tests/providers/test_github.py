@@ -139,6 +139,54 @@ def test_tag_pattern_fetch_fails_loudly_without_a_match() -> None:
         GitHubProvider("github").fetch(config)
 
 
+def test_glob_asset_pattern_matches_dated_names() -> None:
+    release = {
+        "tag_name": "data-2026.10.05",
+        "assets": [
+            {
+                "name": "data-2026.09.05.json",
+                "url": "https://api.github.test/old",
+                "size": 4,
+            },
+            {
+                "name": "data-2026.10.05.json",
+                "url": "https://api.github.test/new",
+                "size": 4,
+            },
+        ],
+    }
+    download = _asset_response([b"kg!!"])
+    api = Mock(side_effect=[_api_response(release), download])
+    config = GitHubProviderConfig(
+        provider_type="github",
+        repository="example/dated-releases",
+        mode="release",
+        asset_pattern="data-*.json",
+        timeout=30,
+    )
+
+    with patch("climatesense_kg.providers.github.requests.get", api):
+        assert GitHubProvider("github").fetch(config) == b"kg!!"
+
+    assert api.call_args_list[1].args[0] == "https://api.github.test/old"
+
+
+def test_zip_member_pattern_matches_basenames_in_subdirectories() -> None:
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zip_file:
+        zip_file.writestr("nested/data-2026.10.05.json", b'[{"id": "review-1"}]')
+
+    assert (
+        GitHubProvider("github")._extract_from_zip(
+            archive.getvalue(),
+            "data-*.json",
+            max_uncompressed_bytes=100,
+            max_compressed_bytes=1000,
+        )
+        == b'[{"id": "review-1"}]'
+    )
+
+
 def test_streamed_asset_is_aborted_at_download_limit() -> None:
     response = Mock(
         headers={},

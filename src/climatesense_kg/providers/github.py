@@ -6,6 +6,7 @@ from fnmatch import fnmatchcase
 import gzip
 import io
 import os
+import posixpath
 import tempfile
 from typing import Any, cast
 import zipfile
@@ -34,7 +35,6 @@ class GitHubProvider(BaseProvider[GitHubProviderConfig]):
 
         Args:
             name: Name of the data source
-            github_token: GitHub token for authentication
         """
         super().__init__(name)
         self.github_token = os.getenv("GITHUB_TOKEN")
@@ -183,12 +183,8 @@ class GitHubProvider(BaseProvider[GitHubProviderConfig]):
     def _filter_assets(
         self, assets: list[GitHubAsset], pattern: str
     ) -> list[GitHubAsset]:
-        """Filter assets by pattern."""
-        if pattern.startswith("*."):
-            extension = pattern[1:]  # Remove *
-            return [asset for asset in assets if asset.name.endswith(extension)]
-        else:
-            return [asset for asset in assets if asset.name == pattern]
+        """Filter assets by fnmatch pattern."""
+        return [asset for asset in assets if fnmatchcase(asset.name, pattern)]
 
     def _download_asset(
         self,
@@ -250,26 +246,14 @@ class GitHubProvider(BaseProvider[GitHubProviderConfig]):
     ) -> bytes:
         """Extract specific file from zip data."""
         with zipfile.ZipFile(io.BytesIO(zip_data), "r") as zip_ref:
-            # Handle wildcard patterns
-            if extract_file.startswith("*."):
-                extension = extract_file[1:]  # Remove *
-                matching_files_by_ext = [
-                    f for f in zip_ref.namelist() if f.endswith(extension)
-                ]
-                if not matching_files_by_ext:
-                    raise ValueError(f"No {extension} files found in zip")
-                extract_file = matching_files_by_ext[0]  # Use first match
-
-            # Find the file (may be in subdirectory)
-            matching_files: list[str] = []
-            for file_path in zip_ref.namelist():
-                if file_path.endswith("/" + extract_file) or file_path == extract_file:
-                    matching_files.append(file_path)
-
+            matching_files: list[str] = [
+                file_path
+                for file_path in zip_ref.namelist()
+                if fnmatchcase(posixpath.basename(file_path), extract_file)
+            ]
             if not matching_files:
                 raise ValueError(f"File '{extract_file}' not found in zip")
 
-            # Use first match
             target_file = matching_files[0]
             self.logger.info(f"Extracting {target_file} from zip")
             target_info = zip_ref.getinfo(target_file)
