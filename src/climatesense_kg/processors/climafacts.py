@@ -62,39 +62,6 @@ class ClimafactsProcessor(BaseProcessor):
                 continue
             yield canonical_review
 
-    def _create_canonical_review(
-        self,
-        claim: CanonicalClaim,
-        review_url: str,
-        organization: OrganizationReference,
-        native_id: str,
-        date_published: str | None,
-        language: str | None,
-        rating: CanonicalRating | None,
-        review_text: str | None,
-        description: str | None,
-        abstract: str | None,
-        keywords: list[str],
-        authors: list[CanonicalPerson],
-        license_url: str | None,
-    ) -> SourceReviewRecord:
-        """Create a source review record with the given parameters."""
-        return self._source_record(
-            claim=claim,
-            review_url=review_url,
-            organization=organization,
-            native_id=native_id,
-            date_published=date_published,
-            language=language,
-            rating=rating,
-            review_text=review_text,
-            description=description,
-            abstract=abstract,
-            keywords=keywords,
-            authors=authors,
-            license_url=license_url,
-        )
-
     def _build_claim_review(
         self, graph: Graph, review_uri: URIRef
     ) -> SourceReviewRecord:
@@ -133,7 +100,7 @@ class ClimafactsProcessor(BaseProcessor):
 
         # Extract language from inLanguage
         language = literal_to_str(first_literal(graph, review_uri, "inLanguage"))
-        return self._create_canonical_review(
+        return self._source_record(
             claim=claim,
             review_url=review_url,
             organization=organization,
