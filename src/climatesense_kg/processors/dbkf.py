@@ -23,13 +23,6 @@ class DbkfProcessor(BaseProcessor):
         item_count = 0
         for item in data:
             try:
-                is_valid, errors = self._validate_item(item)
-                if not is_valid:
-                    self.logger.warning(
-                        "Skipping invalid DBKF item: %s", "; ".join(errors)
-                    )
-                    continue
-
                 canonical_review = self._normalize_item(item)
                 item_count += 1
                 yield canonical_review
@@ -79,40 +72,3 @@ class DbkfProcessor(BaseProcessor):
         elif languages:
             return languages[0]
         return None
-
-    def _validate_item(self, item: Any) -> tuple[bool, list[str]]:
-        """Validate a DBKF item and return validation errors."""
-        if not isinstance(item, dict) or not item:
-            return False, ["item must be a non-empty mapping"]
-
-        errors: list[str] = []
-
-        if not item.get("id"):
-            errors.append("missing id")
-
-        if not isinstance(item.get("externalUrl"), str) or not item["externalUrl"]:
-            errors.append("missing externalUrl")
-
-        if not item.get("headline") and not item.get("reviewBody"):
-            errors.append("missing headline and reviewBody")
-
-        item_reviewed = item.get("itemReviewed", {})
-        if not isinstance(item_reviewed, dict):
-            errors.append("itemReviewed must be a mapping")
-        elif not isinstance(item_reviewed.get("text"), str) or not item_reviewed.get(
-            "text"
-        ):
-            errors.append("itemReviewed missing text")
-
-        publisher = item.get("publisher", {})
-        if not isinstance(publisher, dict):
-            errors.append("publisher must be a mapping")
-
-        languages = item.get("language", [])
-        if not isinstance(languages, str | list) or (
-            isinstance(languages, list)
-            and not all(isinstance(language, str) for language in languages)
-        ):
-            errors.append("language must be a string or list of strings")
-
-        return not errors, errors

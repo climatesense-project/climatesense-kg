@@ -30,7 +30,7 @@ def test_malformed_item_does_not_abort_later_records(caplog) -> None:
 
     assert len(results) == 1
     assert results[0].claim.text == "valid claim"
-    assert "Skipping invalid DBKF item" in caplog.text
+    assert "Failed to normalize DBKF item" in caplog.text
 
 
 def test_corrupt_json_payload_raises() -> None:

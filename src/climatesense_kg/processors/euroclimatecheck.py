@@ -26,11 +26,6 @@ class EuroClimateCheckProcessor(BaseProcessor):
             raise ValueError("EuroClimateCheck payload must be a list")
 
         for item in data:
-            is_valid, errors = self._validate_item(item)
-            if not is_valid:
-                self.logger.warning("Skipping invalid item: %s", "; ".join(errors))
-                continue
-
             try:
                 canonical_review = self._normalize_item(item)
                 yield canonical_review
@@ -67,21 +62,6 @@ class EuroClimateCheckProcessor(BaseProcessor):
             language=item.get("language", ""),
             rating=rating,
         )
-
-    def _validate_item(self, item: dict[str, Any]) -> tuple[bool, list[str]]:
-        """Validate a EuroClimateCheck item and return validation errors."""
-        is_valid, errors = super()._validate_item(item)
-
-        if not is_valid:
-            return False, errors
-
-        if not item.get("url"):
-            errors.append("missing url")
-
-        if not self._extract_claim_text(item):
-            errors.append("missing title, description, and content")
-
-        return not errors, errors
 
     def _extract_claim_text(self, item: dict[str, Any]) -> str:
         """Return the first accepted claim field used by both validation and output."""

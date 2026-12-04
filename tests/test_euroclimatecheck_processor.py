@@ -60,7 +60,7 @@ def test_bad_item_does_not_abort_good_items(caplog) -> None:
 
     assert len(results) == 1
     assert results[0].claim.text == "Claim from the content field"
-    assert "Skipping invalid item" in caplog.text
+    assert "Failed to normalize item" in caplog.text
 
 
 def test_unparseable_date_publishes_none_not_empty_string() -> None:

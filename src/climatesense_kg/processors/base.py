@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 import logging
-from typing import Any, BinaryIO, ClassVar
+from typing import BinaryIO, ClassVar
 
 from ..domain import (
     CanonicalClaim,
@@ -46,21 +46,6 @@ class BaseProcessor(ABC):
         """Process a stream; processors may override to avoid full materialization."""
 
         yield from self.process(raw_data.read())
-
-    def _validate_item(self, item: dict[str, Any]) -> tuple[bool, list[str]]:
-        """Validate an individual raw item and return any validation errors.
-
-        Args:
-            item: Item to validate
-
-        Returns:
-            A tuple (is_valid, errors) where `errors` is a list of human
-            readable validation error messages. If there are no errors the
-            list will be empty.
-        """
-        if item:
-            return True, []
-        return False, ["empty item"]
 
     def _source_record(
         self,
