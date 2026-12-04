@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Refresh the analytics API caches through the service layer.
 
-The deploy script runs this inside the `analytics-api` container:
+ops/run-pipeline.sh runs this inside the `analytics-api` container after
+deploying the stack:
 
-    docker compose -f docker/docker-compose.yml exec -T analytics-api \
+    docker compose -f docker/docker-compose.yml \
+        -f docker/docker-compose.<triplestore>.yml exec -T analytics-api \
         python -m analytics_api.scripts.refresh_cache
 
 The module clears both result caches, re-executes every registered

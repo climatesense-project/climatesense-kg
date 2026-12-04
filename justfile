@@ -69,6 +69,29 @@ run CONFIG *ARGS="":
     uv run climatesense-kg run --config {{CONFIG}} {{ARGS}}
 
 # ============================================================================
+# Triplestore Queries
+# ============================================================================
+
+# Query a triplestore's SPARQL endpoint (STORE: virtuoso or qlever)
+sparql STORE QUERY:
+    #!/usr/bin/env bash
+    case "{{STORE}}" in
+        virtuoso) endpoint="http://localhost:${VIRTUOSO_PORT:-8890}/sparql" ;;
+        qlever) endpoint="http://localhost:${QLEVER_PORT:-7019}" ;;
+        *) echo "Unknown triplestore '{{STORE}}'; use virtuoso or qlever" >&2; exit 1 ;;
+    esac
+    curl -fsS -G \
+        --header "Accept: application/sparql-results+json" \
+        --data-urlencode "query={{QUERY}}" \
+        "$endpoint"
+
+# Show a triplestore's named-graph triple statistics (STORE: virtuoso or qlever)
+stats STORE:
+    @just sparql "{{STORE}}" "SELECT ?g (COUNT(*) AS ?triples) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g ORDER BY DESC(?triples)" | \
+    jq -r '.results.bindings[] | [.g.value, .triples.value] | @tsv' | \
+    awk 'BEGIN {printf "%-80s %10s\n", "Graph", "Triples"; printf "%-80s %10s\n", "-----", "-------"} {printf "%-80s %10s\n", $1, $2}'
+
+# ============================================================================
 # Virtuoso Commands
 # ============================================================================
 
@@ -80,22 +103,9 @@ virtuoso-up:
 virtuoso-deploy SNAPSHOT="":
     ./docker/virtuoso/deploy.sh "{{SNAPSHOT}}"
 
-# Query the Virtuoso SPARQL endpoint
-virtuoso-sparql QUERY:
-    @curl -fsS -G \
-        --header "Accept: application/sparql-results+json" \
-        --data-urlencode "query={{QUERY}}" \
-        "http://localhost:${VIRTUOSO_PORT:-8890}/sparql"
-
-# Show Virtuoso named-graph statistics
-virtuoso-stats:
-    @just virtuoso-sparql "SELECT ?g (COUNT(?s) AS ?triples) WHERE { GRAPH ?g { ?s a [] } } GROUP BY ?g ORDER BY DESC(?triples)" | \
-    jq -r '.results.bindings[] | [.g.value, .triples.value] | @tsv' | \
-    awk 'BEGIN {printf "%-80s %10s\n", "Graph", "Triples"; printf "%-80s %10s\n", "-----", "-------"} {printf "%-80s %10s\n", $1, $2}'
-
 # Open an interactive Virtuoso ISQL shell
 virtuoso-isql:
-    cd docker && docker compose -f docker-compose.yml -f docker-compose.virtuoso.yml exec -T virtuoso isql localhost:1111 dba "$VIRTUOSO_PASSWORD"
+    docker compose -f docker/docker-compose.yml -f docker/docker-compose.virtuoso.yml exec -T virtuoso isql localhost:1111 dba "$VIRTUOSO_PASSWORD"
 
 # ============================================================================
 # QLever Commands
@@ -108,19 +118,6 @@ qlever-up:
 # Build and activate a complete QLever index. Defaults to the latest RDF snapshot.
 qlever-deploy SNAPSHOT="":
     ./docker/qlever/deploy-index.sh "{{SNAPSHOT}}"
-
-# Query the QLever SPARQL endpoint
-qlever-sparql QUERY:
-    @curl -fsS -G \
-        --header "Accept: application/sparql-results+json" \
-        --data-urlencode "query={{QUERY}}" \
-        "http://localhost:${QLEVER_PORT:-7019}"
-
-# Show QLever named-graph statistics
-qlever-stats:
-    @just qlever-sparql "SELECT ?g (COUNT(*) AS ?triples) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g ORDER BY DESC(?triples)" | \
-    jq -r '.results.bindings[] | [.g.value, .triples.value] | @tsv' | \
-    awk 'BEGIN {printf "%-80s %10s\n", "Graph", "Triples"; printf "%-80s %10s\n", "-----", "-------"} {printf "%-80s %10s\n", $1, $2}'
 
 # ============================================================================
 # Analytics UI Commands
