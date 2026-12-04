@@ -115,16 +115,3 @@ class DataManager:
             raise ValueError(f"Unknown processor type: {source_type}")
 
         return registration.processor_type(source_name)
-
-    def clear_cache(self, source_name: str | None = None) -> None:
-        """Clear cache entries.
-
-        Args:
-            source_name: If provided, only clear cache for this source.
-                        If None, clear all cache.
-        """
-        self.cache.clear(source_name)
-        if source_name:
-            self.logger.info(f"Cleared cache for {source_name}")
-        else:
-            self.logger.info("Cleared all cache")

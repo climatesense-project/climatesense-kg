@@ -5,13 +5,6 @@
 /cache/
 /config/dev.yaml
 /ops/deploy.env
-*.ttl
-*.nt.gz
-*.rdf
-*.jsonld
-!/data/vocabularies/*.ttl
-!/data/organizations.ttl
-!/data/graphs.ttl
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
