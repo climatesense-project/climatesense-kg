@@ -1,7 +1,9 @@
 """Tests for backend-neutral SPARQL requests."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import importlib
+import threading
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -42,9 +44,7 @@ class CountingResponse(StubResponse):
         return payload
 
 
-def test_sends_standard_sparql_query_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _modules(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
     for name, value in {
         "POSTGRES_HOST": "localhost",
         "POSTGRES_PORT": "5432",
@@ -53,8 +53,16 @@ def test_sends_standard_sparql_query_request(
         "POSTGRES_PASSWORD": "test",
     }.items():
         monkeypatch.setenv(name, value)
-
     sparql = importlib.import_module("services.analytics_api.services.sparql")
+    query_cache = importlib.import_module("services.analytics_api.services.query_cache")
+    return sparql, query_cache
+
+
+def test_sends_standard_sparql_query_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sparql, query_cache = _modules(monkeypatch)
+    query_cache.SPARQL_RESULT_CACHE.clear()
     monkeypatch.setattr(
         sparql,
         "settings",
@@ -74,7 +82,7 @@ def test_sends_standard_sparql_query_request(
 
     monkeypatch.setattr(requests, "post", fake_post)
 
-    result = sparql.sparql_select("kg", "triple_volume.rq", use_cache=False)
+    result = sparql.sparql_select("kg", "triple_volume.rq")
 
     assert result == [{"tripleCount": 12}]
     assert captured["url"] == "https://qlever.test"
@@ -90,8 +98,9 @@ def test_sends_standard_sparql_query_request(
 def test_expired_sparql_result_is_refreshed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sparql = importlib.import_module("services.analytics_api.services.sparql")
-    sparql.clear_cache()
+    sparql, query_cache = _modules(monkeypatch)
+    cache = query_cache.SPARQL_RESULT_CACHE
+    cache.clear()
     monkeypatch.setattr(
         sparql,
         "settings",
@@ -100,32 +109,71 @@ def test_expired_sparql_result_is_refreshed(
             sparql_user=None,
             sparql_password=None,
             sparql_timeout_seconds=15,
-            result_cache_ttl_seconds=10,
         ),
+    )
+    monkeypatch.setattr(
+        query_cache,
+        "settings",
+        SimpleNamespace(result_cache_ttl_seconds=10),
     )
     responses = iter([CountingResponse(1), CountingResponse(2)])
     monkeypatch.setattr(requests, "post", lambda *args, **kwargs: next(responses))
 
     first = sparql.sparql_select("kg", "triple_volume.rq")
     cache_key = "kg:triple_volume.rq"
-    inserted_at, rows = sparql._RESULT_CACHE[cache_key]
-    sparql._RESULT_CACHE[cache_key] = (inserted_at - 11, rows)
+    inserted_at, rows = cache._results[cache_key]
+    cache._results[cache_key] = (inserted_at - 11, rows)
     refreshed = sparql.sparql_select("kg", "triple_volume.rq")
 
     assert first == [{"tripleCount": 1}]
     assert refreshed == [{"tripleCount": 2}]
 
 
+def test_clear_discards_in_flight_sparql_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sparql, query_cache = _modules(monkeypatch)
+    cache = query_cache.SPARQL_RESULT_CACHE
+    cache.clear()
+    monkeypatch.setattr(
+        sparql,
+        "settings",
+        SimpleNamespace(
+            sparql_endpoint="https://qlever.test",
+            sparql_user=None,
+            sparql_password=None,
+            sparql_timeout_seconds=15,
+        ),
+    )
+    query_started = threading.Event()
+    release_query = threading.Event()
+
+    def delayed_post(*_args: Any, **_kwargs: Any) -> CountingResponse:
+        query_started.set()
+        release_query.wait()
+        return CountingResponse(1)
+
+    monkeypatch.setattr(requests, "post", delayed_post)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(sparql.sparql_select, "kg", "triple_volume.rq")
+        query_started.wait()
+        cache.clear()
+        release_query.set()
+        result = future.result(timeout=5)
+
+    assert result == [{"tripleCount": 1}]
+    assert cache.stats()["entry_count"] == 0
+
+
 def test_async_sparql_select_offloads_blocking_client(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sparql = importlib.import_module("services.analytics_api.services.sparql")
+    sparql, _query_cache = _modules(monkeypatch)
     to_thread = AsyncMock(return_value=[{"count": 1}])
     monkeypatch.setattr(sparql.asyncio, "to_thread", to_thread)
 
     result = asyncio.run(sparql.sparql_select_async("kg", "core_counts.rq"))
 
     assert result == [{"count": 1}]
-    to_thread.assert_awaited_once_with(
-        sparql.sparql_select, "kg", "core_counts.rq", True
-    )
+    to_thread.assert_awaited_once_with(sparql.sparql_select, "kg", "core_counts.rq")

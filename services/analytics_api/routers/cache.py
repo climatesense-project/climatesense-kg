@@ -14,7 +14,7 @@ from ..config import settings
 from ..db import get_session
 from ..routers import kg as kg_router
 from ..routers import pipeline as pipeline_router
-from ..services import sparql, sql
+from ..services.query_cache import SPARQL_RESULT_CACHE, SQL_RESULT_CACHE
 
 router = APIRouter(prefix="/cache", tags=["cache"])
 _ADMIN_RATE_LIMIT_LOCK = threading.Lock()
@@ -83,8 +83,8 @@ async def cache_status() -> CacheStats:
     Returns:
         Statistics about SQL and SPARQL cache state
     """
-    sql_stats = sql.get_cache_stats()
-    sparql_stats = sparql.get_cache_stats()
+    sql_stats = SQL_RESULT_CACHE.stats()
+    sparql_stats = SPARQL_RESULT_CACHE.stats()
 
     return CacheStats(
         sql_cache_entries=sql_stats["entry_count"],
@@ -108,8 +108,8 @@ async def clear_cache() -> CacheOperationResult:
     Returns:
         Result indicating how many cache entries were cleared
     """
-    sql_cleared = sql.clear_cache()
-    sparql_cleared = sparql.clear_cache()
+    sql_cleared = SQL_RESULT_CACHE.clear()
+    sparql_cleared = SPARQL_RESULT_CACHE.clear()
 
     return CacheOperationResult(
         success=True,
@@ -136,14 +136,11 @@ async def refresh_cache(
     Returns:
         Result indicating cache refresh status
     """
-    # Clear existing caches
-    sql_cleared = sql.clear_cache()
-    sparql_cleared = sparql.clear_cache()
+    sql_cleared = SQL_RESULT_CACHE.clear()
+    sparql_cleared = SPARQL_RESULT_CACHE.clear()
 
-    # Re-execute all SQL queries to warm the cache
     sql_queries_warmed = 0
     try:
-        # Pipeline metrics queries
         await pipeline_router.success_rate(
             stage_name=None, from_ts=None, to_ts=None, session=session
         )
@@ -172,7 +169,6 @@ async def refresh_cache(
             sparql_entries_cleared=sparql_cleared,
         )
 
-    # Re-execute all SPARQL queries to warm the cache
     sparql_queries_warmed = 0
     try:
         await kg_router.triple_volume()
