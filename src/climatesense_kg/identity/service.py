@@ -4,16 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
-from typing import Any
 from uuid import UUID
 
-from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from ..utils.progress import ProgressLogger
-from ..utils.text_processing import normalize_document_url
-from .fingerprints import fingerprint_text
-from .planner import IdentityPlanner, Observation
+from .planner import IdentityPlanner
 from .repository import IdentityRepository
 
 logger = logging.getLogger(__name__)
@@ -127,80 +123,9 @@ class IdentityService:
         progress: ProgressLogger,
         processed: int,
     ) -> None:
-        with repository.connection.cursor(
-            name="identity_observations", row_factory=dict_row
-        ) as cursor:
-            cursor.execute(
-                """
-                SELECT observation.record_key, observation.claim_uri,
-                       observation.claim_review_id, observation.observed_url,
-                       observation.payload #>> '{document,source_text}' AS source_text,
-                       extraction.final_url, extraction.canonical_url,
-                       extraction.content AS extracted_text,
-                       extraction.normalized_text_hash, extraction.word_count
-                FROM source_observations AS observation
-                LEFT JOIN document_extractions AS extraction
-                  ON extraction.document_key = observation.document_key
-                 AND extraction.status = 'success'
-                WHERE observation.active AND observation.organization_uri = %s
-                ORDER BY observation.record_key
-                """,
-                (repository.organization_uri,),
-            )
-            while rows := cursor.fetchmany(self.batch_size):
-                staged: list[tuple[Any, ...]] = []
-                aliases: list[tuple[str, str, str]] = []
-                for row in rows:
-                    observation, content_row, urls = self._observation(row)
-                    planner.observe(observation)
-                    staged.append(content_row)
-                    aliases.extend(urls)
-                repository.copy("identity_observations", staged)
-                repository.copy("identity_urls", aliases)
-                processed += len(rows)
-                progress.update(processed)
-
-    @staticmethod
-    def _observation(
-        row: dict[str, Any],
-    ) -> tuple[Observation, tuple[Any, ...], list[tuple[str, str, str]]]:
-        content = row["extracted_text"]
-        if content is None:
-            content = row["source_text"]
-        if content is not None and not isinstance(content, str):
-            raise RuntimeError(f"Invalid document text for {row['record_key']}")
-        if row["normalized_text_hash"] is not None:
-            text_hash = row["normalized_text_hash"]
-            word_count = row["word_count"]
-        else:
-            fingerprint = fingerprint_text(content)
-            text_hash, word_count = (
-                fingerprint.normalized_text_hash,
-                fingerprint.word_count,
-            )
-        urls: list[tuple[int, str, str]] = []
-        seen: set[str] = set()
-        for rank, raw in enumerate(
-            (row["canonical_url"], row["final_url"], row["observed_url"])
-        ):
-            if raw is None:
-                continue
-            normalized = normalize_document_url(raw) or raw
-            if normalized not in seen:
-                urls.append((rank, normalized, raw))
-                seen.add(normalized)
-        if not urls:
-            raise RuntimeError(f"Observation {row['record_key']} has no document URL")
-        rank, _normalized, preferred_url = min(urls)
-        key = row["record_key"]
-        return (
-            Observation(
-                key,
-                row["claim_uri"],
-                row["claim_review_id"],
-                tuple(normalized for _rank, normalized, _raw in urls),
-                text_hash,
-            ),
-            (key, preferred_url, rank, content, text_hash, word_count),
-            [(key, normalized, raw) for _rank, normalized, raw in urls],
-        )
+        for rows in repository.stream_observations(self.batch_size):
+            for row in rows:
+                planner.observe(repository.stage(row))
+            repository.flush_staging()
+            processed += len(rows)
+            progress.update(processed)

@@ -47,6 +47,7 @@ from climatesense_kg.extraction import (
     FailureCategory,
 )
 from climatesense_kg.identity import IdentityService, IdentitySummary
+from climatesense_kg.identity import repository as identity_repository
 from climatesense_kg.identity.repository import IdentityRepository
 from climatesense_kg.ingestion import IngestionService
 from climatesense_kg.processing import ProcessingResult, StageSummary
@@ -292,6 +293,93 @@ def test_identity_partition_is_independent_of_order_and_batch_size(
     assert reordered_reviews == first_reviews
     assert len(first_documents) == 2
     assert len(first_reviews) == 3
+
+
+_REVERSED_OBSERVATION_QUERY = """
+SELECT extraction.word_count, extraction.normalized_text_hash,
+       extraction.content AS extracted_text,
+       extraction.canonical_url, extraction.final_url,
+       observation.payload #>> '{document,source_text}' AS source_text,
+       observation.observed_url, observation.claim_review_id,
+       observation.claim_uri, observation.record_key
+FROM source_observations AS observation
+LEFT JOIN document_extractions AS extraction
+  ON extraction.document_key = observation.document_key
+ AND extraction.status = 'success'
+WHERE observation.active AND observation.organization_uri = %s
+ORDER BY observation.record_key
+"""
+
+
+def _document_evidence(
+    database: Database,
+) -> tuple[frozenset[str], str, str | None, str | None, int, str]:
+    (review,) = _project(database)
+    document = review.document
+    return (
+        frozenset(document.urls),
+        document.preferred_url,
+        document.content,
+        document.normalized_text_hash,
+        document.word_count,
+        review.claim.uri,
+    )
+
+
+def test_identity_staging_reads_observation_columns_by_name(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _records()[0]
+    _install(database, [record], batch_size=1)
+    _extract(
+        database,
+        record,
+        ProcessingResult.success(
+            ExtractionSuccess(
+                content="Extracted body with its own wording.",
+                final_url=f"{record.document.observed_url}?redirected",
+                canonical_url="https://factual.ro/canonical",
+            ).to_payload()
+        ),
+    )
+    _reconcile(database)
+    baseline = _document_evidence(database)
+
+    _reset_domain_state(database)
+    with monkeypatch.context() as context:
+        context.setattr(
+            identity_repository, "OBSERVATION_QUERY", _REVERSED_OBSERVATION_QUERY
+        )
+        _install(database, [record], batch_size=1)
+        _extract(
+            database,
+            record,
+            ProcessingResult.success(
+                ExtractionSuccess(
+                    content="Extracted body with its own wording.",
+                    final_url=f"{record.document.observed_url}?redirected",
+                    canonical_url="https://factual.ro/canonical",
+                ).to_payload()
+            ),
+        )
+        _reconcile(database)
+        reordered = _document_evidence(database)
+
+    assert reordered == baseline
+    assert "https://factual.ro/canonical" in reordered[0]
+
+
+def test_identity_staging_fails_loudly_on_a_missing_observation_column(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _records()[0]
+    renamed = identity_repository.OBSERVATION_QUERY.replace(
+        "observation.claim_uri,", "observation.claim_uri AS reviewed_claim,"
+    )
+    monkeypatch.setattr(identity_repository, "OBSERVATION_QUERY", renamed)
+
+    with pytest.raises(KeyError, match="claim_uri"):
+        _install(database, [record], batch_size=1)
 
 
 def _reconcile(database: Database, batch_size: int = 2) -> tuple[IdentitySummary, UUID]:

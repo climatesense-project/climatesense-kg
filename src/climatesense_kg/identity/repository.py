@@ -2,14 +2,39 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from typing import Any
 from uuid import UUID
 
 from psycopg import Connection, sql
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .planner import Document, IdentityPlanner, Merge, ReconciliationPlan, Review
+from ..utils.text_processing import normalize_document_url
+from .fingerprints import fingerprint_text
+from .planner import (
+    Document,
+    IdentityPlanner,
+    Merge,
+    Observation,
+    ReconciliationPlan,
+    Review,
+)
+
+OBSERVATION_QUERY = """
+SELECT observation.record_key, observation.claim_uri,
+       observation.claim_review_id, observation.observed_url,
+       observation.payload #>> '{document,source_text}' AS source_text,
+       extraction.final_url, extraction.canonical_url,
+       extraction.content AS extracted_text,
+       extraction.normalized_text_hash, extraction.word_count
+FROM source_observations AS observation
+LEFT JOIN document_extractions AS extraction
+  ON extraction.document_key = observation.document_key
+ AND extraction.status = 'success'
+WHERE observation.active AND observation.organization_uri = %s
+ORDER BY observation.record_key
+"""
 
 
 class IdentityRepository:
@@ -18,6 +43,8 @@ class IdentityRepository:
     def __init__(self, connection: Connection[Any], organization_uri: str) -> None:
         self.connection = connection
         self.organization_uri = organization_uri
+        self._staged_observations: list[tuple[Any, ...]] = []
+        self._staged_urls: list[tuple[str, str, str]] = []
 
     def load_planner(self) -> IdentityPlanner:
         with self.connection.cursor() as cursor:
@@ -25,7 +52,9 @@ class IdentityRepository:
                 "SELECT id, created_at FROM documents WHERE organization_uri = %s",
                 (self.organization_uri,),
             )
-            documents = [Document(*row) for row in cursor.fetchall()]
+            documents = [
+                Document(id=row[0], created_at=row[1]) for row in cursor.fetchall()
+            ]
             cursor.execute(
                 """
                 SELECT id, document_id, claim_uri, created_at FROM claim_reviews
@@ -33,7 +62,15 @@ class IdentityRepository:
                 """,
                 (self.organization_uri,),
             )
-            reviews = [Review(*row) for row in cursor.fetchall()]
+            reviews = [
+                Review(
+                    id=row[0],
+                    document_id=row[1],
+                    claim_uri=row[2],
+                    created_at=row[3],
+                )
+                for row in cursor.fetchall()
+            ]
             planner = IdentityPlanner(self.organization_uri, documents, reviews)
             cursor.execute(
                 """
@@ -49,6 +86,80 @@ class IdentityRepository:
                 for kind, value, document_id in rows:
                     planner.add_existing_key(kind, value, document_id)
         return planner
+
+    def stream_observations(self, batch_size: int) -> Iterator[list[dict[str, Any]]]:
+        with self.connection.cursor(
+            name="identity_observations", row_factory=dict_row
+        ) as cursor:
+            cursor.execute(OBSERVATION_QUERY, (self.organization_uri,))
+            while rows := cursor.fetchmany(batch_size):
+                yield rows
+
+    def stage(self, row: dict[str, Any]) -> Observation:
+        """Buffer one observation's staging rows and return its planner view."""
+        content = row["extracted_text"]
+        if content is None:
+            content = row["source_text"]
+        if content is not None and not isinstance(content, str):
+            raise RuntimeError(f"Invalid document text for {row['record_key']}")
+        if row["normalized_text_hash"] is not None:
+            text_hash = row["normalized_text_hash"]
+            word_count = row["word_count"]
+        else:
+            fingerprint = fingerprint_text(content)
+            text_hash, word_count = (
+                fingerprint.normalized_text_hash,
+                fingerprint.word_count,
+            )
+        urls: list[tuple[int, str, str]] = []
+        seen: set[str] = set()
+        for rank, raw in enumerate(
+            (row["canonical_url"], row["final_url"], row["observed_url"])
+        ):
+            if raw is None:
+                continue
+            normalized = normalize_document_url(raw) or raw
+            if normalized not in seen:
+                urls.append((rank, normalized, raw))
+                seen.add(normalized)
+        if not urls:
+            raise RuntimeError(f"Observation {row['record_key']} has no document URL")
+        preferred_rank, _normalized, preferred_url = min(urls)
+        key = row["record_key"]
+        self._staged_observations.append(
+            (key, preferred_url, preferred_rank, content, text_hash, word_count)
+        )
+        self._staged_urls.extend(
+            (key, normalized, raw) for _rank, normalized, raw in urls
+        )
+        return Observation(
+            record_key=key,
+            claim_uri=row["claim_uri"],
+            review_id=row["claim_review_id"],
+            urls=tuple(normalized for _rank, normalized, _raw in urls),
+            text_hash=text_hash,
+        )
+
+    def flush_staging(self) -> None:
+        self._copy(
+            "identity_observations",
+            (
+                "record_key",
+                "preferred_url",
+                "preferred_url_rank",
+                "content",
+                "normalized_text_hash",
+                "word_count",
+            ),
+            self._staged_observations,
+        )
+        self._staged_observations.clear()
+        self._copy(
+            "identity_urls",
+            ("record_key", "normalized_url", "url"),
+            self._staged_urls,
+        )
+        self._staged_urls.clear()
 
     def create_staging(self) -> None:
         with self.connection.cursor() as cursor:
@@ -89,23 +200,38 @@ class IdentityRepository:
                 """
             )
 
-    def copy(self, table: str, rows: Iterable[tuple[Any, ...]]) -> None:
+    def _copy(
+        self, table: str, columns: Iterable[str], rows: Iterable[tuple[Any, ...]]
+    ) -> None:
         with self.connection.cursor() as cursor:
             with cursor.copy(
-                sql.SQL("COPY {} FROM STDIN").format(sql.Identifier(table))
+                sql.SQL("COPY {} ({}) FROM STDIN").format(
+                    sql.Identifier(table),
+                    sql.SQL(", ").join(map(sql.Identifier, columns)),
+                )
             ) as copy:
                 for row in rows:
                     copy.write_row(row)
 
     def apply(self, plan: ReconciliationPlan, run_id: UUID) -> None:
-        self.copy("identity_document_map", plan.documents.items())
-        self.copy("identity_review_map", plan.reviews.items())
-        self.copy(
+        self._copy(
+            "identity_document_map",
+            ("old_id", "survivor_id"),
+            plan.documents.items(),
+        )
+        self._copy(
+            "identity_review_map",
+            ("old_id", "survivor_id"),
+            plan.reviews.items(),
+        )
+        self._copy(
             "identity_assignments",
+            ("record_key", "document_id", "review_id"),
             ((key, *assignment) for key, assignment in plan.assignments.items()),
         )
-        self.copy(
+        self._copy(
             "identity_reviews",
+            ("id", "document_id", "claim_uri", "is_new"),
             (
                 (review_id, *values, review_id in plan.new_reviews)
                 for review_id, values in plan.review_documents.items()
