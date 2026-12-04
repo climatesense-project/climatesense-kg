@@ -18,7 +18,7 @@ _POSTGRES_ENV = {
 def _query_cache_module(monkeypatch: pytest.MonkeyPatch) -> Any:
     for name, value in _POSTGRES_ENV.items():
         monkeypatch.setenv(name, value)
-    return importlib.import_module("services.analytics_api.services.query_cache")
+    return importlib.import_module("analytics_api.services.query_cache")
 
 
 def test_stats_snapshot_survives_concurrent_stores(

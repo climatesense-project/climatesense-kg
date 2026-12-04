@@ -5,21 +5,19 @@ ENV UV_PYTHON_DOWNLOADS=0
 
 WORKDIR /app
 RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=uv.lock,target=uv.lock \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --locked --no-install-project --no-dev
-COPY pyproject.toml uv.lock /app/
-RUN touch README.md
+    --mount=type=bind,source=services/analytics_api/pyproject.toml,target=services/analytics_api/pyproject.toml \
+    --mount=type=bind,source=services/analytics_api/uv.lock,target=services/analytics_api/uv.lock \
+    cd services/analytics_api && uv sync --locked --no-install-project --no-dev
+
+COPY services/analytics_api/ /app/services/analytics_api/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev
+    cd services/analytics_api && uv sync --locked --no-dev --no-editable
 
 FROM python:3.11-slim-bookworm AS runtime
 
 WORKDIR /app
 
-COPY --from=builder --chown=app:app /app /app
-
-COPY services/analytics_api /app/analytics_api
+COPY --from=builder /app/services/analytics_api/.venv /app/.venv
 
 ENV PATH="/app/.venv/bin:$PATH"
 

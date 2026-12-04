@@ -10,7 +10,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 import requests
-from services.analytics_api.services.query_registry import SPARQL_QUERIES
+
+from analytics_api.services.query_registry import SPARQL_QUERIES
 
 
 class StubResponse:
@@ -54,8 +55,8 @@ def _modules(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
         "POSTGRES_PASSWORD": "test",
     }.items():
         monkeypatch.setenv(name, value)
-    sparql = importlib.import_module("services.analytics_api.services.sparql")
-    query_cache = importlib.import_module("services.analytics_api.services.query_cache")
+    sparql = importlib.import_module("analytics_api.services.sparql")
+    query_cache = importlib.import_module("analytics_api.services.query_cache")
     return sparql, query_cache
 
 

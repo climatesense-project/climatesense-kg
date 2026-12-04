@@ -24,17 +24,15 @@ def _modules(monkeypatch: pytest.MonkeyPatch) -> Any:
         "POSTGRES_PASSWORD": "test",
     }.items():
         monkeypatch.setenv(name, value)
-    return importlib.import_module("services.analytics_api.services.query_cache")
+    return importlib.import_module("analytics_api.services.query_cache")
 
 
 def test_result_cache_distinguishes_bound_parameters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     query_cache = _modules(monkeypatch)
-    query_registry = importlib.import_module(
-        "services.analytics_api.services.query_registry"
-    )
-    sql = importlib.import_module("services.analytics_api.services.sql")
+    query_registry = importlib.import_module("analytics_api.services.query_registry")
+    sql = importlib.import_module("analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
     cache.clear()
     query = query_registry.SQL_QUERIES["error_types"]
@@ -58,10 +56,8 @@ def test_result_cache_distinguishes_bound_parameters(
 
 def test_expired_sql_result_is_refreshed(monkeypatch: pytest.MonkeyPatch) -> None:
     query_cache = _modules(monkeypatch)
-    query_registry = importlib.import_module(
-        "services.analytics_api.services.query_registry"
-    )
-    sql = importlib.import_module("services.analytics_api.services.sql")
+    query_registry = importlib.import_module("analytics_api.services.query_registry")
+    sql = importlib.import_module("analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
     cache.clear()
     query = query_registry.SQL_QUERIES["error_types"]
@@ -93,10 +89,8 @@ def test_clear_discards_in_flight_query_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     query_cache = _modules(monkeypatch)
-    query_registry = importlib.import_module(
-        "services.analytics_api.services.query_registry"
-    )
-    sql = importlib.import_module("services.analytics_api.services.sql")
+    query_registry = importlib.import_module("analytics_api.services.query_registry")
+    sql = importlib.import_module("analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
     query = query_registry.SQL_QUERIES["error_types"]
 

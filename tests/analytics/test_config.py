@@ -19,7 +19,7 @@ def test_default_dsn_encodes_structured_credentials(
     }.items():
         monkeypatch.setenv(name, value)
     monkeypatch.delenv("ANALYTICS_DATABASE_DSN", raising=False)
-    config = importlib.import_module("services.analytics_api.config")
+    config = importlib.import_module("analytics_api.config")
 
     parsed = make_url(config._build_default_dsn())
 

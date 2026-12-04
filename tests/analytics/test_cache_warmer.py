@@ -30,7 +30,7 @@ def _modules(monkeypatch: pytest.MonkeyPatch) -> Any:
         "POSTGRES_PASSWORD": "test",
     }.items():
         monkeypatch.setenv(name, value)
-    return importlib.import_module("services.analytics_api.services.cache_refresh")
+    return importlib.import_module("analytics_api.services.cache_refresh")
 
 
 def _empty_sql_result() -> Mock:
@@ -43,10 +43,8 @@ def test_refresh_warms_exactly_the_registered_queries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cache_refresh = _modules(monkeypatch)
-    query_cache = importlib.import_module("services.analytics_api.services.query_cache")
-    query_registry = importlib.import_module(
-        "services.analytics_api.services.query_registry"
-    )
+    query_cache = importlib.import_module("analytics_api.services.query_cache")
+    query_registry = importlib.import_module("analytics_api.services.query_registry")
     sql_cache = query_cache.SQL_RESULT_CACHE
     sparql_cache = query_cache.SPARQL_RESULT_CACHE
     sql_cache.clear()
@@ -79,7 +77,7 @@ def test_refresh_warms_exactly_the_registered_queries(
 
 def test_refresh_raises_when_a_query_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     cache_refresh = _modules(monkeypatch)
-    query_cache = importlib.import_module("services.analytics_api.services.query_cache")
+    query_cache = importlib.import_module("analytics_api.services.query_cache")
     query_cache.SQL_RESULT_CACHE.clear()
     query_cache.SPARQL_RESULT_CACHE.clear()
     session = Mock()
@@ -95,7 +93,7 @@ def test_refresh_script_exits_nonzero_and_reports_the_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _modules(monkeypatch)
-    script = importlib.import_module("services.analytics_api.scripts.refresh_cache")
+    script = importlib.import_module("analytics_api.scripts.refresh_cache")
 
     async def fail(_session: object) -> object:
         raise RuntimeError("database offline")
@@ -117,10 +115,8 @@ def test_refresh_script_prints_the_refresh_counts(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _modules(monkeypatch)
-    script = importlib.import_module("services.analytics_api.scripts.refresh_cache")
-    cache_refresh = importlib.import_module(
-        "services.analytics_api.services.cache_refresh"
-    )
+    script = importlib.import_module("analytics_api.scripts.refresh_cache")
+    cache_refresh = importlib.import_module("analytics_api.services.cache_refresh")
 
     @asynccontextmanager
     async def fake_session_scope() -> Any:

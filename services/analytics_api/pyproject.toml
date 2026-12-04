@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "analytics-api"
+version = "0.1.0"
+description = "Analytics API for the ClimateSense knowledge graphs"
+authors = [{ name = "ClimateSense", email = "climatesense@lists.eurecom.fr" }]
+requires-python = ">=3.11.0, <3.14"
+license = "MIT"
+dependencies = [
+    # asyncpg is never imported directly: it is the driver behind the
+    # postgresql+asyncpg dialect in analytics_api.config.
+    "asyncpg>=0.31.0,<0.32",
+    "fastapi>=0.141.1,<0.142",
+    "pydantic>=2.13.4,<3",
+    "requests>=2.34.2,<3",
+    "sqlalchemy[asyncio]>=2.0.52,<3",
+    # uvicorn is never imported directly: the container CMD runs it.
+    "uvicorn[standard]>=0.52.2,<0.53",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["analytics_api"]

@@ -20,7 +20,7 @@ def cache_router(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
         "POSTGRES_PASSWORD": "test",
     }.items():
         monkeypatch.setenv(name, value)
-    module = importlib.import_module("services.analytics_api.routers.cache")
+    module = importlib.import_module("analytics_api.routers.cache")
     credential = "admin-token"
     monkeypatch.setattr(
         module,
@@ -63,7 +63,7 @@ def _seed_entry(cache: Any, key: str) -> None:
 
 
 def test_clear_reports_cleared_entries_per_backend(cache_router) -> None:
-    query_cache = importlib.import_module("services.analytics_api.services.query_cache")
+    query_cache = importlib.import_module("analytics_api.services.query_cache")
     sql_cache = query_cache.SQL_RESULT_CACHE
     sparql_cache = query_cache.SPARQL_RESULT_CACHE
     sql_cache.clear()
@@ -81,9 +81,7 @@ def test_clear_reports_cleared_entries_per_backend(cache_router) -> None:
 def test_refresh_returns_registry_shaped_counts(
     cache_router, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cache_refresh = importlib.import_module(
-        "services.analytics_api.services.cache_refresh"
-    )
+    cache_refresh = importlib.import_module("analytics_api.services.cache_refresh")
 
     async def counted(_session: Any) -> Any:
         return cache_refresh.CacheRefreshCounts(

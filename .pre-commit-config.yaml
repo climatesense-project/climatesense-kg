@@ -47,6 +47,11 @@ repos:
 
   - repo: local
     hooks:
+      - id: uv-lock-analytics-api
+        name: uv lock (services/analytics_api)
+        entry: uv lock --project services/analytics_api
+        language: system
+        pass_filenames: false
       - id: npm-lint-analytics-ui
         name: npm run lint (apps/analytics-ui)
         entry: npm

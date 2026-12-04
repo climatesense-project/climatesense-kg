@@ -1,6 +1,6 @@
 """Regression checks for the analytics query registry."""
 
-from services.analytics_api.services.query_registry import SQL_QUERIES
+from analytics_api.services.query_registry import SQL_QUERIES
 
 
 def test_sql_warm_params_are_fully_typed() -> None:

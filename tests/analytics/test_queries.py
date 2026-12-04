@@ -5,7 +5,14 @@ from pathlib import Path
 from rdflib import Dataset, URIRef
 from rdflib.namespace import Namespace
 
-_QUERY_DIR = Path(__file__).parents[2] / "services" / "analytics_api" / "queries" / "kg"
+_QUERY_DIR = (
+    Path(__file__).parents[2]
+    / "services"
+    / "analytics_api"
+    / "analytics_api"
+    / "queries"
+    / "kg"
+)
 _PIPELINE_QUERY_DIR = _QUERY_DIR.parent / "pipeline"
 
 _GRAPH_BASE = "http://data.climatesense-project.eu/graph/"
