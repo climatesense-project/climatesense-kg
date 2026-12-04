@@ -226,18 +226,13 @@ class RDFGenerator:
 
         # Date published
         if claim_review.date_published:
-            try:
-                date_literal = Literal(claim_review.date_published, datatype=XSD.date)
-                self.graph.add((review_uri, self.SCHEMA.datePublished, date_literal))
-            except Exception:
-                # Fallback to string literal
-                self.graph.add(
-                    (
-                        review_uri,
-                        self.SCHEMA.datePublished,
-                        Literal(claim_review.date_published),
-                    )
+            self.graph.add(
+                (
+                    review_uri,
+                    self.SCHEMA.datePublished,
+                    Literal(claim_review.date_published, datatype=XSD.date),
                 )
+            )
 
         # Language
         if claim_review.language:

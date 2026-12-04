@@ -106,6 +106,60 @@ def test_organization_reference_normalizes_website() -> None:
     assert reference.website == "https://factual.ro"
 
 
+def _source_record(date_published: str | None) -> SourceReviewRecord:
+    claim = CanonicalClaim(text="A reviewed claim")
+    return SourceReviewRecord(
+        source=SourceReference.from_observation(
+            source_name="claimreviewdata",
+            source_type="claimreviewdata",
+            observed_url="https://factual.ro/current-path",
+            claim_text=claim.text,
+        ),
+        claim=claim,
+        organization=OrganizationReference(
+            name="Factual",
+            website="https://factual.ro",
+        ),
+        document=ReviewDocument(observed_url="https://factual.ro/current-path"),
+        date_published=date_published,
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw_date", "parsed_date"),
+    [
+        ("2024-03-05", "2024-03-05"),
+        ("2024-03-05T10:00:00Z", "2024-03-05"),
+        ("March 5, 2024", "2024-03-05"),
+        ("not a date", None),
+    ],
+)
+def test_source_record_date_published_is_an_iso_date_or_none(
+    raw_date: str, parsed_date: str | None
+) -> None:
+    assert _source_record(raw_date).date_published == parsed_date
+
+
+def test_canonical_review_date_published_is_an_iso_date_or_none() -> None:
+    review = CanonicalClaimReview(
+        id=UUID("550e8400-e29b-41d4-a716-446655440000"),
+        claim=CanonicalClaim(text="A reviewed claim"),
+        organization=CanonicalOrganization(
+            uri="https://example.test/organization/factual",
+            name="Factual",
+            website="https://factual.ro",
+        ),
+        document=CanonicalReviewDocument(
+            id=UUID("550e8400-e29b-41d4-a716-446655440001"),
+            urls={"https://factual.ro/current-path"},
+            preferred_url="https://factual.ro/current-path",
+        ),
+        date_published="March 5, 2024",
+    )
+
+    assert review.date_published == "2024-03-05"
+
+
 def test_for_source_rejects_a_source_the_review_does_not_observe() -> None:
     claim = CanonicalClaim(text="A reviewed claim")
     review = CanonicalClaimReview(

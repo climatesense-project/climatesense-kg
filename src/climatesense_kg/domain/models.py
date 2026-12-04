@@ -7,6 +7,7 @@ import hashlib
 import json
 from uuid import UUID
 
+from ..utils.dates import to_iso_date
 from ..utils.ratings import VALID_NORMALIZED_RATINGS
 from ..utils.text_processing import (
     normalize_analysis_text,
@@ -278,6 +279,10 @@ class SourceReviewRecord:
     authors: list[CanonicalPerson] = field(default_factory=list)
     license_url: str | None = None
 
+    def __post_init__(self) -> None:
+        if self.date_published is not None:
+            self.date_published = to_iso_date(self.date_published)
+
     @property
     def payload_hash(self) -> str:
         """Fingerprint the source fields consumed by processing stages."""
@@ -339,6 +344,10 @@ class CanonicalClaimReview:
     analysis: ReviewAnalysis = field(default_factory=ReviewAnalysis)
     observations: list[SourceReviewRecord] = field(default_factory=list)
     retired_ids: set[UUID] = field(default_factory=set)
+
+    def __post_init__(self) -> None:
+        if self.date_published is not None:
+            self.date_published = to_iso_date(self.date_published)
 
     @property
     def uri(self) -> str:

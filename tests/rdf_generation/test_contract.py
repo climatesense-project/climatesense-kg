@@ -1,5 +1,6 @@
 """RDF contract tests for resolved claim reviews."""
 
+from dataclasses import replace
 from datetime import datetime
 import gzip
 from pathlib import Path
@@ -412,3 +413,19 @@ def test_cards_category_links_the_review_to_the_vocabulary_concept() -> None:
     graph = _projected_graph(RDFGenerator(BASE), review)
 
     assert list(graph.objects(review_uri, URIRef(f"{SCHEMA}about"))) == [concept]
+
+
+def test_date_published_projects_an_xsd_date_literal() -> None:
+    organization = CanonicalOrganization(
+        uri=f"{BASE}/organization/factual",
+        name="Factual",
+        website="https://factual.ro",
+    )
+    review = replace(_review(organization), date_published="2024-03-05T10:00:00Z")
+    review_uri = URIRef(f"{BASE}/{review.uri}")
+
+    graph = _projected_graph(RDFGenerator(BASE), review)
+
+    assert list(graph.objects(review_uri, URIRef(f"{SCHEMA}datePublished"))) == [
+        Literal("2024-03-05", datatype=XSD.date)
+    ]
