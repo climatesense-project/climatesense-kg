@@ -382,6 +382,27 @@ def test_identity_staging_fails_loudly_on_a_missing_observation_column(
         _install(database, [record], batch_size=1)
 
 
+def test_identity_staging_rejects_unparseable_evidence_urls(
+    database: Database,
+) -> None:
+    record = _records()[0]
+    _install(database, [record], batch_size=1)
+    _extract(
+        database,
+        record,
+        ProcessingResult.success(
+            ExtractionSuccess(
+                content="Extracted body.",
+                final_url=record.document.observed_url,
+                canonical_url="not a url",
+            ).to_payload()
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="unparseable document URL"):
+        _reconcile(database)
+
+
 def _reconcile(database: Database, batch_size: int = 2) -> tuple[IdentitySummary, UUID]:
     run = database.start_run("reconcile")
     try:

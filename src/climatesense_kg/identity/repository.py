@@ -10,7 +10,7 @@ from psycopg import Connection, sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from ..utils.text_processing import normalize_document_url
+from ..utils.text_processing import normalize_document_url, redact_url_credentials
 from .fingerprints import fingerprint_text
 from .planner import (
     Document,
@@ -118,7 +118,12 @@ class IdentityRepository:
         ):
             if raw is None:
                 continue
-            normalized = normalize_document_url(raw) or raw
+            normalized = normalize_document_url(raw)
+            if normalized is None:
+                raise RuntimeError(
+                    f"Observation {row['record_key']} has an unparseable document "
+                    f"URL: {redact_url_credentials(raw)}"
+                )
             if normalized not in seen:
                 urls.append((rank, normalized, raw))
                 seen.add(normalized)
