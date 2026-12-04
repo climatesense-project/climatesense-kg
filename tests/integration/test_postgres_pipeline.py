@@ -734,6 +734,15 @@ def test_migrations_upgrade_existing_data_and_are_repeatable(
                         "SELECT COUNT(*) FROM schema_migrations WHERE name = '0002_identity_merges.sql'"
                     )
                     assert cursor.fetchone() == (1,)
+                upgraded.migrate()
+                with (
+                    upgraded.pool.connection() as connection,
+                    connection.cursor() as cursor,
+                ):
+                    cursor.execute(
+                        "SELECT COUNT(*) FROM schema_migrations WHERE name = '0002_identity_merges.sql'"
+                    )
+                    assert cursor.fetchone() == (1,)
     finally:
         with database.pool.connection() as connection, connection.cursor() as cursor:
             cursor.execute(

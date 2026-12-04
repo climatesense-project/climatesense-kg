@@ -4,6 +4,8 @@ from argparse import Namespace
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from climatesense_kg.cli import (
     create_parser,
     run_pipeline,
@@ -34,34 +36,27 @@ def test_run_parser_accepts_no_cache_flags() -> None:
     assert args.no_cache_enrichment is True
 
 
-def test_run_pipeline_rejects_no_cache_with_skip_extraction() -> None:
-    exit_code = run_pipeline(
-        Namespace(
-            config="config.yaml",
-            debug=False,
-            no_cache_extraction=True,
-            skip_extraction=True,
-            no_cache_enrichment=False,
-            skip_enrichment=False,
-        )
+@pytest.mark.parametrize(
+    ("flag", "conflicting_flag"),
+    [
+        ("no_cache_extraction", "skip_extraction"),
+        ("no_cache_enrichment", "skip_enrichment"),
+    ],
+)
+def test_run_pipeline_rejects_conflicting_cache_flags(
+    flag: str, conflicting_flag: str
+) -> None:
+    args = create_parser().parse_args(
+        [
+            "run",
+            "--config",
+            "config.yaml",
+            f"--{flag.replace('_', '-')}",
+            f"--{conflicting_flag.replace('_', '-')}",
+        ]
     )
 
-    assert exit_code == 1
-
-
-def test_run_pipeline_rejects_no_cache_with_skip_enrichment() -> None:
-    exit_code = run_pipeline(
-        Namespace(
-            config="config.yaml",
-            debug=False,
-            no_cache_extraction=False,
-            skip_extraction=False,
-            no_cache_enrichment=True,
-            skip_enrichment=True,
-        )
-    )
-
-    assert exit_code == 1
+    assert run_pipeline(args) == 1
 
 
 def test_purge_processing_results_requires_explicit_confirmation() -> None:

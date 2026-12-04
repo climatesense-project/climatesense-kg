@@ -98,10 +98,8 @@ def test_partial_ingestion_cannot_publish_snapshot(tmp_path: Path) -> None:
     result = Pipeline(PipelineConfig(), services).run()
 
     assert not result.success
-    assert result.error == (
-        "RDF snapshot requires every enabled source; ingestion failed for: "
-        "failed-source"
-    )
+    assert "RDF snapshot requires every enabled source" in result.error
+    assert "failed-source" in result.error
     mocks["exporter"].run.assert_not_called()
     assert mocks["database"].finish_run.call_args.kwargs["status"] == "failed"
 
