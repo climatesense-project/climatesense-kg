@@ -14,7 +14,7 @@ from ..domain import (
     OrganizationReference,
     SourceReviewRecord,
 )
-from ..utils.text_processing import sanitize_url
+from ..utils.text_processing import collect_urls
 from .base import BaseProcessor
 
 _REVIEW_URN_PREFIX = "urn:climate-fever:review:"
@@ -127,26 +127,11 @@ class ClimateFeverProcessor(BaseProcessor):
         return f"{_REVIEW_URN_PREFIX}{claim_id}"
 
     def _build_appearances(self, evidences: Iterable[EvidenceItem]) -> list[str]:
-        seen: set[str] = set()
-        appearances: list[str] = []
-
-        def add_url(candidate: str | None) -> None:
-            if not candidate:
-                return
-            sanitized = sanitize_url(candidate)
-            if not sanitized or sanitized in seen:
-                return
-            seen.add(sanitized)
-            appearances.append(sanitized)
-
-        for evidence in evidences:
-            article = evidence.article
-            if not article:
-                continue
-            wikipedia_url = f"https://en.wikipedia.org/wiki/{article.replace(' ', '_')}"
-            add_url(wikipedia_url)
-
-        return appearances
+        return collect_urls(
+            f"https://en.wikipedia.org/wiki/{evidence.article.replace(' ', '_')}"
+            for evidence in evidences
+            if evidence.article
+        )
 
     def _build_rating(self, label: str | None) -> CanonicalRating | None:
         if not label:

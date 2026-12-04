@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 import html
 import logging
 import re
@@ -197,6 +198,25 @@ def sanitize_url(url: str) -> str | None:
     )
 
     return sanitized if sanitized else None
+
+
+def collect_urls(candidates: Iterable[str | None]) -> list[str]:
+    """Sanitize URL candidates into a deduplicated list in first-seen order."""
+
+    collected: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        if not candidate:
+            continue
+        normalized = candidate.strip()
+        if normalized.startswith("//"):
+            normalized = f"https:{normalized}"
+        sanitized = sanitize_url(normalized)
+        if not sanitized or sanitized in seen:
+            continue
+        seen.add(sanitized)
+        collected.append(sanitized)
+    return collected
 
 
 def normalize_document_url(url: str) -> str | None:

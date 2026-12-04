@@ -11,7 +11,7 @@ from rdflib.namespace import RDF, RDFS, Namespace
 from rdflib.term import Node
 
 from ..domain import CanonicalClaim, OrganizationReference, SourceReviewRecord
-from ..utils.text_processing import sanitize_url
+from ..utils.text_processing import collect_urls
 from .base import BaseProcessor
 
 SCHEMA = Namespace("https://schema.org/")
@@ -97,39 +97,27 @@ class DesmogProcessor(BaseProcessor):
     def _extract_appearances(
         self, graph: Graph, claim_uri: URIRef, review_url: str
     ) -> list[str]:
-        appearances: list[str] = []
-        seen: set[str] = set()
-
-        def add_url(candidate: str | None) -> None:
-            if not candidate:
-                return
-            normalized = candidate.strip()
-            if normalized.startswith("//"):
-                normalized = f"https:{normalized}"
-            if not normalized.lower().startswith(("http://", "https://")):
-                return
-            sanitized = sanitize_url(normalized)
-            if not sanitized:
-                return
-            if sanitized in seen:
-                return
-            seen.add(sanitized)
-            appearances.append(sanitized)
+        candidates: list[str] = []
 
         for archived_ref in graph.objects(claim_uri, SCHEMA.archivedAt):
             citation_literal = graph.value(archived_ref, SCHEMA.citation)
             for url in self._extract_urls_from_literal(citation_literal):
-                add_url(url)
+                candidates.append(url)
 
             archive_url = self._literal_to_str(graph.value(archived_ref, SCHEMA.url))
             if archive_url:
-                add_url(archive_url)
+                candidates.append(archive_url)
             elif isinstance(archived_ref, URIRef):
-                add_url(str(archived_ref))
+                candidates.append(str(archived_ref))
 
-        add_url(review_url)
+        candidates.append(review_url)
 
-        return appearances
+        # Citation HTML mixes in relative hrefs; only absolute URLs qualify.
+        return collect_urls(
+            url
+            for url in candidates
+            if url.lower().startswith(("http://", "https://", "//"))
+        )
 
     def _build_organization(
         self, graph: Graph, claim_uri: URIRef

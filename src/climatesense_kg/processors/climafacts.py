@@ -14,7 +14,7 @@ from ..domain import (
     SourceReviewRecord,
 )
 from ..utils.ratings import normalize_rating_label
-from ..utils.text_processing import sanitize_url
+from ..utils.text_processing import collect_urls, sanitize_url
 from .base import BaseProcessor
 
 SCHEMA_NS = Namespace("https://schema.org/")
@@ -203,27 +203,13 @@ class ClimafactsProcessor(BaseProcessor):
         claim_nodes: Iterable[URIRef | BNode],
         review_url: str,
     ) -> list[str]:
-        seen: set[str] = set()
-        appearances: list[str] = []
+        candidates: list[str | None] = [review_url]
 
-        def add_url(candidate: str | None) -> None:
-            if not candidate:
-                return
-            sanitized = sanitize_url(candidate)
-            if not sanitized or sanitized in seen:
-                return
-            seen.add(sanitized)
-            appearances.append(sanitized)
-
-        add_url(review_url)
-
-        # Add citations from claim nodes
         for node in claim_nodes:
             for value in self._objects(graph, node, "citation"):
-                candidate = self._term_to_str(value)
-                add_url(candidate)
+                candidates.append(self._term_to_str(value))
 
-        return appearances
+        return collect_urls(candidates)
 
     def _collect_keywords(self, graph: Graph, nodes: Iterable[Any]) -> list[str]:
         seen: set[str] = set()
