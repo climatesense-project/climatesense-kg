@@ -6,9 +6,8 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
-from dateutil import parser
-
 from ..domain import CanonicalClaim, OrganizationReference, SourceReviewRecord
+from ..utils.dates import to_iso_date
 from ..utils.text_processing import sanitize_url
 from .base import BaseProcessor
 
@@ -53,7 +52,7 @@ class DefactoProcessor(BaseProcessor):
         if not organization:
             raise ValueError("fact check missing organization website")
 
-        date_published = self._parse_date(page_data.get("created", ""))
+        date_published = to_iso_date(page_data.get("created", ""))
 
         language = page_data.get("language")
 
@@ -105,18 +104,6 @@ class DefactoProcessor(BaseProcessor):
             content = re.sub(pattern, replacement, content)
 
         return content.strip()
-
-    def _parse_date(self, date_string: str) -> str | None:
-        """Parse date string to YYYY-MM-DD format."""
-        if not date_string:
-            return None
-
-        try:
-            dt = parser.parse(date_string)
-            return dt.strftime("%Y-%m-%d")
-        except Exception:
-            self.logger.warning("Could not parse date: %s", date_string)
-            return None
 
     def _extract_organization_name_from_page_id(self, page_id: str) -> str | None:
         """Extract organization name from page ID.

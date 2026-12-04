@@ -5,9 +5,8 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
-from dateutil import parser
-
 from ..domain import CanonicalClaim, OrganizationReference, SourceReviewRecord
+from ..utils.dates import to_iso_date
 from .base import BaseProcessor
 
 
@@ -72,7 +71,7 @@ class DbkfProcessor(BaseProcessor):
             organization=organization,
             review_url=item.get("externalUrl", ""),
             native_id=str(item["id"]),
-            date_published=self._convert_date(item.get("dateCreated", "")),
+            date_published=to_iso_date(item.get("dateCreated", "")),
             language=self._get_primary_language(item.get("language", [])),
             review_text=review_text if review_text else None,
         )
@@ -95,18 +94,6 @@ class DbkfProcessor(BaseProcessor):
         elif languages:
             return languages[0]
         return None
-
-    def _convert_date(self, date_str: str) -> str | None:
-        """Convert ISO date string to YYYY-MM-DD format."""
-        if not date_str:
-            return None
-
-        try:
-            dt = parser.parse(date_str)
-            return dt.strftime("%Y-%m-%d")
-        except Exception:
-            self.logger.warning("Could not parse date: %s", date_str)
-            return None
 
     def _validate_item(self, item: Any) -> tuple[bool, list[str]]:
         """Validate a DBKF item and return validation errors."""

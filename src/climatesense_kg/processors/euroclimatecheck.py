@@ -5,14 +5,13 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
-from dateutil import parser
-
 from ..domain import (
     CanonicalClaim,
     CanonicalRating,
     OrganizationReference,
     SourceReviewRecord,
 )
+from ..utils.dates import to_iso_date
 from .base import BaseProcessor
 
 
@@ -65,7 +64,7 @@ class EuroClimateCheckProcessor(BaseProcessor):
             claim=claim,
             organization=organization,
             review_url=item.get("url", ""),
-            date_published=self._convert_timestamp(item.get("date", "")),
+            date_published=to_iso_date(item.get("date", "")),
             language=item.get("language", ""),
             rating=rating,
         )
@@ -79,17 +78,6 @@ class EuroClimateCheckProcessor(BaseProcessor):
             parsed = urlparse(url)
             return f"{parsed.scheme}://{parsed.netloc}"
         except Exception:
-            return ""
-
-    def _convert_timestamp(self, timestamp: str) -> str:
-        """Convert timestamp to YYYY-MM-DD format, or empty string if invalid."""
-        if not timestamp:
-            return ""
-        try:
-            dt = parser.parse(timestamp)
-            return dt.strftime("%Y-%m-%d")
-        except Exception:
-            self.logger.warning("Could not parse date: %s", timestamp)
             return ""
 
     def _validate_item(self, item: dict[str, Any]) -> tuple[bool, list[str]]:
