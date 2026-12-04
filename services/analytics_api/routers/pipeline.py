@@ -16,6 +16,7 @@ from ..schemas.pipeline import (
     StageRetryQueue,
     StageSuccessRate,
 )
+from ..services.query_registry import DOMAIN_FAILURES_STAGE, SQL_QUERIES
 from ..services.sql import run_query
 
 router = APIRouter(prefix="/metrics/stages", tags=["pipeline"])
@@ -57,7 +58,7 @@ async def success_rate(
         "from_ts": from_ts,
         "to_ts": to_ts,
     }
-    rows = await run_query(session, "pipeline", "stages_success_rate.sql", dict(params))
+    rows = await run_query(session, SQL_QUERIES["success_rate"], dict(params))
     return [
         StageSuccessRate(
             stage_name=row["stage_name"],
@@ -85,7 +86,7 @@ async def error_types(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, "pipeline", "stages_error_types.sql", dict(params))
+    rows = await run_query(session, SQL_QUERIES["error_types"], dict(params))
     return [
         StageErrorBreakdown(
             stage_name=row["stage_name"],
@@ -102,7 +103,7 @@ async def error_types(
 
 @router.get("/domain-failures", response_model=list[StageDomainFailure])
 async def domain_failures(
-    stage_name: str | None = Query(default="document.extract"),
+    stage_name: str | None = Query(default=DOMAIN_FAILURES_STAGE),
     from_ts: datetime | None = Query(default=None),
     to_ts: datetime | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=500),
@@ -114,9 +115,7 @@ async def domain_failures(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(
-        session, "pipeline", "stages_domain_failures.sql", dict(params)
-    )
+    rows = await run_query(session, SQL_QUERIES["domain_failures"], dict(params))
     return [
         StageDomainFailure(
             stage_name=row["stage_name"],
@@ -143,7 +142,7 @@ async def retry_queue(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(session, "pipeline", "stages_retry_queue.sql", dict(params))
+    rows = await run_query(session, SQL_QUERIES["retry_queue"], dict(params))
     return [
         StageRetryQueue(
             stage_name=row["stage_name"],
@@ -176,9 +175,7 @@ async def recent_activity(
         "to_ts": to_ts,
         "limit": limit,
     }
-    rows = await run_query(
-        session, "pipeline", "stages_recent_activity.sql", dict(params)
-    )
+    rows = await run_query(session, SQL_QUERIES["recent_activity"], dict(params))
     return [
         StageRecentActivity(
             stage_name=row["stage_name"],

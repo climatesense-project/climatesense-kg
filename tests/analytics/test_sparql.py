@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 import requests
+from services.analytics_api.services.query_registry import SPARQL_QUERIES
 
 
 class StubResponse:
@@ -82,7 +83,7 @@ def test_sends_standard_sparql_query_request(
 
     monkeypatch.setattr(requests, "post", fake_post)
 
-    result = sparql.sparql_select("kg", "triple_volume.rq")
+    result = sparql.sparql_select(SPARQL_QUERIES["triple_volume"])
 
     assert result == [{"tripleCount": 12}]
     assert captured["url"] == "https://qlever.test"
@@ -119,11 +120,11 @@ def test_expired_sparql_result_is_refreshed(
     responses = iter([CountingResponse(1), CountingResponse(2)])
     monkeypatch.setattr(requests, "post", lambda *args, **kwargs: next(responses))
 
-    first = sparql.sparql_select("kg", "triple_volume.rq")
+    first = sparql.sparql_select(SPARQL_QUERIES["triple_volume"])
     cache_key = "kg:triple_volume.rq"
     inserted_at, rows = cache._results[cache_key]
     cache._results[cache_key] = (inserted_at - 11, rows)
-    refreshed = sparql.sparql_select("kg", "triple_volume.rq")
+    refreshed = sparql.sparql_select(SPARQL_QUERIES["triple_volume"])
 
     assert first == [{"tripleCount": 1}]
     assert refreshed == [{"tripleCount": 2}]
@@ -156,7 +157,7 @@ def test_clear_discards_in_flight_sparql_result(
     monkeypatch.setattr(requests, "post", delayed_post)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(sparql.sparql_select, "kg", "triple_volume.rq")
+        future = pool.submit(sparql.sparql_select, SPARQL_QUERIES["triple_volume"])
         query_started.wait()
         cache.clear()
         release_query.set()
@@ -173,7 +174,9 @@ def test_async_sparql_select_offloads_blocking_client(
     to_thread = AsyncMock(return_value=[{"count": 1}])
     monkeypatch.setattr(sparql.asyncio, "to_thread", to_thread)
 
-    result = asyncio.run(sparql.sparql_select_async("kg", "core_counts.rq"))
+    result = asyncio.run(sparql.sparql_select_async(SPARQL_QUERIES["core_counts"]))
 
     assert result == [{"count": 1}]
-    to_thread.assert_awaited_once_with(sparql.sparql_select, "kg", "core_counts.rq")
+    to_thread.assert_awaited_once_with(
+        sparql.sparql_select, SPARQL_QUERIES["core_counts"]
+    )

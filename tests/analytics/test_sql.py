@@ -15,7 +15,7 @@ def _query_result(rows: list[dict[str, object]]) -> Mock:
     return result
 
 
-def _query_cache(monkeypatch: pytest.MonkeyPatch) -> Any:
+def _modules(monkeypatch: pytest.MonkeyPatch) -> Any:
     for name, value in {
         "POSTGRES_HOST": "localhost",
         "POSTGRES_PORT": "5432",
@@ -30,10 +30,14 @@ def _query_cache(monkeypatch: pytest.MonkeyPatch) -> Any:
 def test_result_cache_distinguishes_bound_parameters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    query_cache = _query_cache(monkeypatch)
+    query_cache = _modules(monkeypatch)
+    query_registry = importlib.import_module(
+        "services.analytics_api.services.query_registry"
+    )
     sql = importlib.import_module("services.analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
     cache.clear()
+    query = query_registry.SQL_QUERIES["error_types"]
     session = Mock()
     session.execute = AsyncMock(
         side_effect=[
@@ -42,15 +46,9 @@ def test_result_cache_distinguishes_bound_parameters(
         ]
     )
 
-    first = asyncio.run(
-        sql.run_query(session, "pipeline", "stages_error_types.sql", {"limit": 1})
-    )
-    second = asyncio.run(
-        sql.run_query(session, "pipeline", "stages_error_types.sql", {"limit": 2})
-    )
-    cached_first = asyncio.run(
-        sql.run_query(session, "pipeline", "stages_error_types.sql", {"limit": 1})
-    )
+    first = asyncio.run(sql.run_query(session, query, {"limit": 1}))
+    second = asyncio.run(sql.run_query(session, query, {"limit": 2}))
+    cached_first = asyncio.run(sql.run_query(session, query, {"limit": 1}))
 
     assert first == [{"error_count": 1}]
     assert second == [{"error_count": 2}]
@@ -59,10 +57,14 @@ def test_result_cache_distinguishes_bound_parameters(
 
 
 def test_expired_sql_result_is_refreshed(monkeypatch: pytest.MonkeyPatch) -> None:
-    query_cache = _query_cache(monkeypatch)
+    query_cache = _modules(monkeypatch)
+    query_registry = importlib.import_module(
+        "services.analytics_api.services.query_registry"
+    )
     sql = importlib.import_module("services.analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
     cache.clear()
+    query = query_registry.SQL_QUERIES["error_types"]
     monkeypatch.setattr(
         query_cache,
         "settings",
@@ -76,13 +78,11 @@ def test_expired_sql_result_is_refreshed(monkeypatch: pytest.MonkeyPatch) -> Non
         ]
     )
 
-    first = asyncio.run(sql.run_query(session, "pipeline", "stages_error_types.sql"))
-    cache_key = cache.result_key("pipeline", "stages_error_types.sql", None)
+    first = asyncio.run(sql.run_query(session, query))
+    cache_key = cache.result_key(query.namespace, query.filename, None)
     inserted_at, rows = cache._results[cache_key]
     cache._results[cache_key] = (inserted_at - 11, rows)
-    refreshed = asyncio.run(
-        sql.run_query(session, "pipeline", "stages_error_types.sql")
-    )
+    refreshed = asyncio.run(sql.run_query(session, query))
 
     assert first == [{"error_count": 1}]
     assert refreshed == [{"error_count": 2}]
@@ -92,9 +92,13 @@ def test_expired_sql_result_is_refreshed(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_clear_discards_in_flight_query_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    query_cache = _query_cache(monkeypatch)
+    query_cache = _modules(monkeypatch)
+    query_registry = importlib.import_module(
+        "services.analytics_api.services.query_registry"
+    )
     sql = importlib.import_module("services.analytics_api.services.sql")
     cache = query_cache.SQL_RESULT_CACHE
+    query = query_registry.SQL_QUERIES["error_types"]
 
     async def run_race() -> list[dict[str, object]]:
         cache.clear()
@@ -108,9 +112,7 @@ def test_clear_discards_in_flight_query_result(
 
         session = Mock()
         session.execute = AsyncMock(side_effect=delayed_result)
-        task = asyncio.create_task(
-            sql.run_query(session, "pipeline", "stages_error_types.sql")
-        )
+        task = asyncio.create_task(sql.run_query(session, query))
 
         await query_started.wait()
         cache.clear()

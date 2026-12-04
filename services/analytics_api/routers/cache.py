@@ -12,8 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
 from ..db import get_session
-from ..routers import kg as kg_router
-from ..routers import pipeline as pipeline_router
+from ..services.cache_refresh import refresh_caches
 from ..services.query_cache import SPARQL_RESULT_CACHE, SQL_RESULT_CACHE
 
 router = APIRouter(prefix="/cache", tags=["cache"])
@@ -130,79 +129,25 @@ async def refresh_cache(
     """Refresh all caches by clearing and re-executing all queries.
 
     This endpoint should be called after the pipeline completes to ensure
-    the UI displays fresh data. It executes all known queries to pre-warm
-    the cache.
+    the UI displays fresh data. It executes all registered queries to
+    pre-warm the cache.
 
     Returns:
         Result indicating cache refresh status
     """
-    sql_cleared = SQL_RESULT_CACHE.clear()
-    sparql_cleared = SPARQL_RESULT_CACHE.clear()
-
-    sql_queries_warmed = 0
     try:
-        await pipeline_router.success_rate(
-            stage_name=None, from_ts=None, to_ts=None, session=session
-        )
-        sql_queries_warmed += 1
-
-        await pipeline_router.error_types(
-            stage_name=None, from_ts=None, to_ts=None, limit=200, session=session
-        )
-        sql_queries_warmed += 1
-
-        await pipeline_router.domain_failures(
-            stage_name=None, from_ts=None, to_ts=None, limit=50, session=session
-        )
-        sql_queries_warmed += 1
-
-        await pipeline_router.recent_activity(
-            stage_name=None, from_ts=None, to_ts=None, limit=20, session=session
-        )
-        sql_queries_warmed += 1
-
+        counts = await refresh_caches(session)
     except Exception as e:
         return CacheOperationResult(
             success=False,
-            message=f"Failed to warm SQL cache: {e!s}",
-            sql_entries_cleared=sql_cleared,
-            sparql_entries_cleared=sparql_cleared,
-        )
-
-    sparql_queries_warmed = 0
-    try:
-        await kg_router.triple_volume()
-        sparql_queries_warmed += 1
-
-        await kg_router.class_distribution()
-        sparql_queries_warmed += 1
-
-        await kg_router.core_counts()
-        sparql_queries_warmed += 1
-
-        await kg_router.enrichment_coverage()
-        sparql_queries_warmed += 1
-
-        await kg_router.top_entities()
-        sparql_queries_warmed += 1
-
-        await kg_router.claim_factors()
-        sparql_queries_warmed += 1
-
-    except Exception as e:
-        return CacheOperationResult(
-            success=False,
-            message=f"Failed to warm SPARQL cache: {e!s}",
-            sql_entries_cleared=sql_cleared,
-            sparql_entries_cleared=sparql_cleared,
-            sql_entries_warmed=sql_queries_warmed,
+            message=f"Cache refresh failed: {e!s}",
         )
 
     return CacheOperationResult(
         success=True,
-        message=f"Cache refreshed: warmed {sql_queries_warmed} SQL and {sparql_queries_warmed} SPARQL queries",
-        sql_entries_cleared=sql_cleared,
-        sparql_entries_cleared=sparql_cleared,
-        sql_entries_warmed=sql_queries_warmed,
-        sparql_entries_warmed=sparql_queries_warmed,
+        message=f"Cache refreshed: warmed {counts.sql_warmed} SQL and {counts.sparql_warmed} SPARQL queries",
+        sql_entries_cleared=counts.sql_cleared,
+        sparql_entries_cleared=counts.sparql_cleared,
+        sql_entries_warmed=counts.sql_warmed,
+        sparql_entries_warmed=counts.sparql_warmed,
     )

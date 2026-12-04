@@ -13,6 +13,7 @@ from ..schemas.kg import (
     FactorDistributionItem,
     GraphTripleCount,
 )
+from ..services.query_registry import SPARQL_QUERIES
 from ..services.sparql import sparql_select_async
 
 router = APIRouter(prefix="/metrics/kg", tags=["knowledge-graph"])
@@ -33,7 +34,7 @@ def _format_factor_label(value: str, category: str | None = None) -> str:
 
 @router.get("/triple-volume", response_model=list[GraphTripleCount])
 async def triple_volume() -> list[GraphTripleCount]:
-    rows = await sparql_select_async("kg", "triple_volume.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["triple_volume"])
     return [
         GraphTripleCount(
             graph=row.get("graph"), triple_count=int(row.get("tripleCount", 0))
@@ -44,7 +45,7 @@ async def triple_volume() -> list[GraphTripleCount]:
 
 @router.get("/class-distribution", response_model=list[ClassDistribution])
 async def class_distribution() -> list[ClassDistribution]:
-    rows = await sparql_select_async("kg", "class_distribution.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["class_distribution"])
     return [
         ClassDistribution(class_uri=row.get("class"), count=int(row.get("count", 0)))
         for row in rows
@@ -53,7 +54,7 @@ async def class_distribution() -> list[ClassDistribution]:
 
 @router.get("/core-counts", response_model=CoreCounts)
 async def core_counts() -> CoreCounts:
-    rows = await sparql_select_async("kg", "core_counts.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["core_counts"])
     row = rows[0] if rows else {}
     return CoreCounts(
         total_claim_reviews=int(row.get("totalClaimReviews", 0)),
@@ -64,7 +65,7 @@ async def core_counts() -> CoreCounts:
 
 @router.get("/enrichment-coverage", response_model=EnrichmentCoverage)
 async def enrichment_coverage() -> EnrichmentCoverage:
-    rows = await sparql_select_async("kg", "enrichment_coverage.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["enrichment_coverage"])
     row = rows[0] if rows else {}
     return EnrichmentCoverage(
         total_claims=int(row.get("totalClaims", 0)),
@@ -82,7 +83,7 @@ async def enrichment_coverage() -> EnrichmentCoverage:
 
 @router.get("/entities", response_model=list[EntityMentionCount])
 async def top_entities() -> list[EntityMentionCount]:
-    rows = await sparql_select_async("kg", "entities.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["entities"])
     return [
         EntityMentionCount(
             graph=row.get("graph"),
@@ -95,7 +96,7 @@ async def top_entities() -> list[EntityMentionCount]:
 
 @router.get("/claim-factors", response_model=ClaimFactorDistributions)
 async def claim_factors() -> ClaimFactorDistributions:
-    rows = await sparql_select_async("kg", "claim_factors_distribution.rq")
+    rows = await sparql_select_async(SPARQL_QUERIES["claim_factors"])
 
     buckets: dict[str, list[FactorDistributionItem]] = {
         "sentiment": [],

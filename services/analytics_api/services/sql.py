@@ -6,45 +6,36 @@ from typing import Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.types import DateTime, Integer, String
 
 from .query_cache import SQL_RESULT_CACHE
+from .query_registry import SqlQuery
 
 
 async def run_query(
     session: AsyncSession,
-    namespace: str,
-    filename: str,
+    query: SqlQuery,
     params: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Execute a query and return rows as plain dictionaries.
+    """Execute a registered query and return rows as plain dictionaries.
 
     Args:
         session: Async database session
-        namespace: Query namespace (e.g., 'pipeline', 'kg')
-        filename: SQL file name
+        query: Registered SQL query (namespace, file, bind typing)
         params: Optional query parameters
 
     Returns:
         List of result rows as dictionaries
     """
-    cache_key = SQL_RESULT_CACHE.result_key(namespace, filename, params)
+    cache_key = SQL_RESULT_CACHE.result_key(query.namespace, query.filename, params)
     generation, cached_rows = SQL_RESULT_CACHE.lookup(cache_key)
     if cached_rows is not None:
         return cached_rows
 
-    raw_sql = SQL_RESULT_CACHE.load_query(namespace, filename)
+    raw_sql = SQL_RESULT_CACHE.load_query(query.namespace, query.filename)
     stmt = text(raw_sql)
 
-    type_hints: dict[str, Any] = {
-        "stage_name": String(),
-        "from_ts": DateTime(timezone=True),
-        "to_ts": DateTime(timezone=True),
-        "limit": Integer(),
-    }
-
     if params:
-        for key, sa_type in type_hints.items():
+        for key, sa_type in query.param_types.items():
             if key in params:
                 stmt = stmt.bindparams(bindparam(key, type_=sa_type))
 

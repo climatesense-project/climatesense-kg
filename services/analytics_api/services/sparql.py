@@ -9,6 +9,7 @@ import requests
 
 from ..config import settings
 from .query_cache import SPARQL_RESULT_CACHE
+from .query_registry import SparqlQuery
 
 
 def _binding_to_python(binding: dict[str, Any]) -> Any:
@@ -29,29 +30,28 @@ def _binding_to_python(binding: dict[str, Any]) -> Any:
     return value
 
 
-def sparql_select(namespace: str, filename: str) -> list[dict[str, Any]]:
-    """Execute a SELECT SPARQL query and normalize bindings.
+def sparql_select(query: SparqlQuery) -> list[dict[str, Any]]:
+    """Execute a registered SELECT SPARQL query and normalize bindings.
 
     Args:
-        namespace: Query namespace (e.g., 'kg')
-        filename: SPARQL query file name
+        query: Registered SPARQL query (namespace, file)
 
     Returns:
         List of result rows as dictionaries with normalized Python types
     """
-    cache_key = SPARQL_RESULT_CACHE.result_key(namespace, filename, None)
+    cache_key = SPARQL_RESULT_CACHE.result_key(query.namespace, query.filename, None)
     generation, cached_results = SPARQL_RESULT_CACHE.lookup(cache_key)
     if cached_results is not None:
         return cached_results
 
-    query = SPARQL_RESULT_CACHE.load_query(namespace, filename)
+    query_text = SPARQL_RESULT_CACHE.load_query(query.namespace, query.filename)
     auth = None
     if settings.sparql_user and settings.sparql_password:
         auth = (settings.sparql_user, settings.sparql_password)
 
     response = requests.post(
         settings.sparql_endpoint,
-        data=query,
+        data=query_text,
         headers={
             "Accept": "application/sparql-results+json",
             "Content-Type": "application/sparql-query",
@@ -71,6 +71,6 @@ def sparql_select(namespace: str, filename: str) -> list[dict[str, Any]]:
     return results
 
 
-async def sparql_select_async(namespace: str, filename: str) -> list[dict[str, Any]]:
+async def sparql_select_async(query: SparqlQuery) -> list[dict[str, Any]]:
     """Execute the synchronous SPARQL client outside the API event loop."""
-    return await asyncio.to_thread(sparql_select, namespace, filename)
+    return await asyncio.to_thread(sparql_select, query)
