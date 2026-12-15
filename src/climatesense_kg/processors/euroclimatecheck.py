@@ -65,7 +65,7 @@ class EuroClimateCheckProcessor(BaseProcessor):
 
     def _extract_claim_text(self, item: dict[str, Any]) -> str:
         """Return the first accepted claim field used by both validation and output."""
-        for field in ("title", "description", "content"):
+        for field in ("claim_reviewed", "title", "description", "content"):
             value = item.get(field)
             if isinstance(value, str) and value.strip():
                 return value

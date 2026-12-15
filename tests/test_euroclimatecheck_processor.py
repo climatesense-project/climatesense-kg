@@ -8,6 +8,35 @@ import pytest
 from climatesense_kg.processors.euroclimatecheck import EuroClimateCheckProcessor
 
 
+def test_claim_reviewed_takes_precedence_over_title() -> None:
+    payload = [
+        {
+            "url": "https://example.test/review",
+            "claim_reviewed": "Falling blades from failing wind farms could be launched your way",
+            "title": "No, wind turbines are not likely to fall on your head",
+            "source": "Example",
+            "category": "Factcheck",
+        },
+        {
+            "url": "https://example.test/review2",
+            "title": "Only the title",
+            "source": "Example",
+            "category": "Factcheck",
+        },
+    ]
+
+    results = list(
+        EuroClimateCheckProcessor("euroclimatecheck").process(
+            json.dumps(payload).encode()
+        )
+    )
+
+    assert [r.claim.text for r in results] == [
+        "Falling blades from failing wind farms could be launched your way",
+        "Only the title",
+    ]
+
+
 def test_content_only_record_produces_non_empty_claim() -> None:
     payload = [
         {
