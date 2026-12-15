@@ -47,6 +47,11 @@ repos:
 
   - repo: local
     hooks:
+      - id: ty-check
+        name: ty typecheck
+        entry: uv run ty check
+        language: system
+        pass_filenames: false
       - id: uv-lock-analytics-api
         name: uv lock (services/analytics_api)
         entry: uv lock --project services/analytics_api
