@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import hashlib
 import json
 from pathlib import Path
@@ -41,7 +42,7 @@ class QueryCache:
             return self._query_texts[cache_key]
 
     def result_key(
-        self, namespace: str, filename: str, params: dict[str, Any] | None
+        self, namespace: str, filename: str, params: Mapping[str, Any] | None
     ) -> str:
         """Build the result-cache identity for a query and its parameters."""
         if not params:

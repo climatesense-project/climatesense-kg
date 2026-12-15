@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import bindparam, text
@@ -14,7 +15,7 @@ from .query_registry import SqlQuery
 async def run_query(
     session: AsyncSession,
     query: SqlQuery,
-    params: dict[str, Any] | None = None,
+    params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Execute a registered query and return rows as plain dictionaries.
 
