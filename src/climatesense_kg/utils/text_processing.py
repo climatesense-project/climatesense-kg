@@ -220,8 +220,11 @@ def collect_urls(candidates: Iterable[str | None]) -> list[str]:
 
 
 def normalize_document_url(url: str) -> str | None:
-    """Return the normalized HTTP resource identity used by the pipeline."""
-
+    """Return the normalized HTTP URL for the pipeline, or a ``urn:``
+    identifier passed through unchanged (documents are keyed by the raw URN).
+    """
+    if urlparse(url).scheme == "urn":
+        return url
     sanitized = sanitize_url(url)
     if sanitized is None:
         return None

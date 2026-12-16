@@ -220,3 +220,8 @@ def test_document_url_identity_ignores_fragments_and_default_ports() -> None:
         == "https://example.com/review"
     )
     assert normalize_document_url("https://example.com") == "https://example.com/"
+
+
+def test_urn_identifiers_pass_through_unchanged() -> None:
+    url = "urn:climate-fever:review:1690"
+    assert normalize_document_url(url) == url
